@@ -89,6 +89,11 @@ export default function CustomerSearch({
         <div>
           <p className="font-medium">{selected.full_name}</p>
           <p className="text-sm text-gray-500 flex items-center gap-1"><Phone size={14} /> {selected.mobile}</p>
+          {selected.sample_count != null && (
+            <p className="text-sm text-gray-600 dark:text-gray-300">
+              {t('customers.sampleCount')}: {Number(selected.sample_count)}
+            </p>
+          )}
         </div>
         <button type="button" onClick={clearSelection} className="p-1.5 rounded-lg hover:bg-white/50 dark:hover:bg-gray-700">
           <X size={18} />
@@ -129,7 +134,12 @@ export default function CustomerSearch({
                     <span className="ms-2 text-xs text-primary-600">{t('customers.kindVeterinarian')}</span>
                   ) : null}
                 </span>
-                <span className="text-sm text-gray-500 font-mono">{c.mobile}</span>
+                <span className="text-sm text-gray-500 text-end">
+                  <span className="font-mono">{c.mobile}</span>
+                  {c.sample_count != null && (
+                    <span className="block text-xs">{t('customers.sampleCount')}: {Number(c.sample_count)}</span>
+                  )}
+                </span>
               </button>
             </li>
           ))}
