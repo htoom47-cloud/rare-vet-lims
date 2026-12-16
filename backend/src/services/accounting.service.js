@@ -305,11 +305,12 @@ const getRevenueSummary = async (from, to) => {
       [fromDate, toDate]
     ),
     query(
+      // Refunded invoices stay in the gross. The credit note below reverses them once, matching day close.
       `SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(tax_amount), 0) AS tax
        FROM invoices
        WHERE ${labDateSql('created_at')} BETWEEN $1::date AND $2::date
          AND ${notDeleted()}
-         AND status NOT IN ('cancelled', 'refunded')`,
+         AND status <> 'cancelled'`,
       [fromDate, toDate]
     ),
     query(
