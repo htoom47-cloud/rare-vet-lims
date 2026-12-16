@@ -5,6 +5,7 @@ const { query } = require('../../config/database');
 const { notDeleted } = require('../../utils/soft-delete-sql');
 const { classifyIntent, sampleCodeFromText, msgFor, extractCustomerName, extractTestQuery, normalizeArabic, isChoice } = require('./ai-domain');
 const { answerStaffLookup } = require('./ai-lims-query.service');
+const { answerWithAgent } = require('./ai-agent.service');
 const { countDailySamples, countReportsPendingApproval } = require('../dashboard.service');
 
 const money = (value) => `SAR ${Number(value || 0).toFixed(2)}`;
@@ -342,6 +343,7 @@ const tryDirectAnswer = async ({
   userRole = null,
   conversationId = null,
   userId = null,
+  allowModel,
 }) => {
   const intent = classifyIntent(text, { channel });
   if (intent === 'out_of_scope' || intent === 'jailbreak' || intent === 'drug_blocked') {
@@ -374,14 +376,26 @@ const tryDirectAnswer = async ({
     return { ...ans, intent };
   }
   if (channel === 'pro' && (intent === 'staff_lookup' || intent === 'staff_forbidden' || intent === 'customer_samples' || isChoice(text))) {
-    const ans = await answerStaffLookup({
+    let ans = await answerWithAgent({
       text,
       intent,
+      channel,
       language,
       userPermissions,
       userRole,
       conversationId,
+      allowModel,
     });
+    if (!ans) {
+      ans = await answerStaffLookup({
+        text,
+        intent,
+        language,
+        userPermissions,
+        userRole,
+        conversationId,
+      });
+    }
     if (ans?.rememberCustomerId && conversationId) {
       const params = [conversationId, ans.rememberCustomerId];
       let owner = '';
@@ -396,6 +410,34 @@ const tryDirectAnswer = async ({
       );
     }
     if (ans) return { ...ans, intent: ans.intent || intent };
+  }
+  if (intent === 'interpret' && channel === 'pro') {
+    const ans = await answerWithAgent({
+      text,
+      intent,
+      channel,
+      language,
+      userPermissions,
+      userRole,
+      conversationId,
+      allowModel,
+    });
+    if (ans?.handled) {
+      if (ans.rememberCustomerId && conversationId) {
+        const params = [conversationId, ans.rememberCustomerId];
+        let owner = '';
+        if (userId) {
+          params.push(userId);
+          owner = ` AND user_id = $${params.length}`;
+        }
+        await query(
+          `UPDATE ai_conversations SET customer_id = $2, updated_at = NOW()
+           WHERE id = $1 AND channel = 'pro'${owner}`,
+          params
+        );
+      }
+      return { ...ans, intent: ans.intent || intent };
+    }
   }
   if (intent === 'customer_samples' && channel === 'pro') {
     const ans = await answerCustomerSamples({ text, language, userPermissions, userRole });

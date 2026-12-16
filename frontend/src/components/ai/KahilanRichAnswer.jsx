@@ -27,7 +27,10 @@ export default function KahilanRichAnswer({ data, onChoose }) {
   const statement = data?.statement;
   const choices = data?.choices?.items || [];
   const links = data?.links || [];
-  if (!statement && !choices.length && !links.length) return null;
+  const cards = Array.isArray(data?.cards) ? data.cards : [];
+  const table = data?.table?.rows?.length ? data.table : null;
+  const chart = data?.chart?.points?.length ? data.chart : null;
+  if (!statement && !choices.length && !links.length && !cards.length && !table && !chart) return null;
 
   const download = async (kind) => {
     if (!statement?.customerId || busy) return;
@@ -105,6 +108,58 @@ export default function KahilanRichAnswer({ data, onChoose }) {
               {index + 1}. {item.name}{item.hint ? ` — ${item.hint}` : ''}
             </button>
           ))}
+        </div>
+      )}
+      {!!cards.length && (
+        <div className="flex flex-wrap gap-1">
+          {cards.map((card) => (
+            <div key={`${card.label}-${card.value}`} className="min-w-16 rounded-lg border border-[#E7E0D6] bg-white px-2 py-1 text-xs dark:bg-card">
+              <div className="text-[10px] text-[#5B3A29]/70">{card.label}</div>
+              <div className="font-medium text-[#5B3A29]">{card.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {chart && (
+        <div className="space-y-1">
+          {chart.title && <p className="text-xs font-medium text-[#5B3A29]">{chart.title}</p>}
+          {chart.points.map((point) => {
+            const max = Math.max(...chart.points.map((item) => Number(item.value) || 0), 1);
+            const width = Math.round(((Number(point.value) || 0) / max) * 100);
+            return (
+              <div key={point.label}>
+                <div className="flex justify-between text-[11px] text-[#5B3A29]">
+                  <span>{point.label}</span>
+                  <span>{point.value}</span>
+                </div>
+                <div className="h-1.5 rounded bg-[#E7E0D6]">
+                  <div className="h-1.5 rounded bg-[#C9A86A]" style={{ width: `${width}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {table && (
+        <div className="max-h-40 overflow-auto rounded-lg border border-[#E7E0D6]">
+          <table className="min-w-full text-xs">
+            <thead className="bg-[#5B3A29] text-[#F7F5F2]">
+              <tr>
+                {table.columns.map((column) => (
+                  <th key={column} className="px-2 py-1 text-start font-medium">{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {table.rows.map((row, index) => (
+                <tr key={index} className="border-t border-[#E7E0D6]">
+                  {row.map((cell, cellIndex) => (
+                    <td key={cellIndex} className="px-2 py-1">{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
       {!!links.length && (

@@ -11,7 +11,7 @@ const { buildSampleContext } = require('./ai-sample-context.service');
 const { searchKnowledge, formatSources } = require('./ai-rag.service');
 const { logAiAudit } = require('./ai-audit.service');
 const { tryDirectAnswer } = require('./ai-intent-router.service');
-const { msgFor, isStaffLookup, isAccountMutation, isChoice } = require('./ai-domain');
+const { msgFor, isStaffLookup, isAccountMutation, isChoice, extractCustomerName } = require('./ai-domain');
 
 const requireProEnabled = async () => {
   if (!env.features.rarevetAiPro) {
@@ -38,8 +38,13 @@ const structuredPayload = (sources, structured) => {
 
 const historyForModel = (rows) => rows.map((row) => {
   const hide = row.role === 'assistant'
-    ? !!row.structured_json?.lookup
-    : (isStaffLookup(row.content) || isAccountMutation(row.content) || isChoice(row.content));
+    ? !!(row.structured_json?.lookup || row.structured_json?.agent)
+    : (
+      isStaffLookup(row.content)
+      || isAccountMutation(row.content)
+      || isChoice(row.content)
+      || !!extractCustomerName(row.content)
+    );
   if (hide) return `${row.role}: [answered from the laboratory database]`;
   return `${row.role}: ${String(row.content).slice(0, 1500)}`;
 }).join('\n');
