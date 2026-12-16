@@ -31,6 +31,13 @@ const channelLabel = (channel, t) => {
 
 const PAGE_SIZE = 20;
 
+const storeCreditEntryLabel = (entry, t) => {
+  if (entry.entry_type === 'deposit') return t('customers.storeCreditDeposit');
+  if (entry.entry_type === 'reversal') return t('customers.storeCreditReversal');
+  const invoice = entry.invoice_number ? ` (${entry.invoice_number})` : '';
+  return `${t('customers.storeCreditApply')}${invoice}`;
+};
+
 export default function Customers() {
   const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,12 +50,18 @@ export default function Customers() {
   const canHerdGrant = canEdit && !!user?.features?.breederDashboard;
   const canStoreCredit = !!user?.features?.storeCredit;
   const canDepositStoreCredit = canStoreCredit && hasPermission('billing.store_credit');
+  const isSystemAdmin = user?.role === 'admin' || user?.role_name === 'admin';
+  const canReverseStoreCredit = canStoreCredit && isSystemAdmin;
   const [customers, setCustomers] = useState([]);
   const [storeCreditOpen, setStoreCreditOpen] = useState(false);
   const [storeCreditSaving, setStoreCreditSaving] = useState(false);
   const [storeCreditForm, setStoreCreditForm] = useState({
     amount: '', method: 'cash', notes: '',
   });
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseSaving, setReverseSaving] = useState(false);
+  const [reverseTarget, setReverseTarget] = useState(null);
+  const [reverseNotes, setReverseNotes] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [dispatchFilter, setDispatchFilter] = useState('all'); // all | ready
@@ -417,6 +430,9 @@ export default function Customers() {
   const customerDisplayName = selected
     ? (i18n.language === 'ar' ? (selected.full_name_ar || selected.full_name) : selected.full_name)
     : '';
+  const reversedDepositIds = new Set(
+    (selected?.store_credit_entries || []).map((row) => row.reverses_entry_id).filter(Boolean)
+  );
 
   return (
     <div>
@@ -616,9 +632,23 @@ export default function Customers() {
                           <tr key={e.id} className="border-b">
                             <td className="p-2">{new Date(e.created_at).toLocaleString()}</td>
                             <td className="p-2">
-                              {e.entry_type === 'deposit'
-                                ? t('customers.storeCreditDeposit')
-                                : `${t('customers.storeCreditApply')}${e.invoice_number ? ` (${e.invoice_number})` : ''}`}
+                              <div>{storeCreditEntryLabel(e, t)}</div>
+                              {e.entry_type === 'deposit' && reversedDepositIds.has(e.id) && (
+                                <div className="text-xs text-gray-500">{t('customers.storeCreditReversed')}</div>
+                              )}
+                              {canReverseStoreCredit && e.entry_type === 'deposit' && !reversedDepositIds.has(e.id) && (
+                                <button
+                                  type="button"
+                                  className="text-xs text-red-700 hover:underline mt-1"
+                                  onClick={() => {
+                                    setReverseTarget(e);
+                                    setReverseNotes('');
+                                    setReverseOpen(true);
+                                  }}
+                                >
+                                  {t('customers.storeCreditReverse')}
+                                </button>
+                              )}
                             </td>
                             <td className="p-2">{fmt(e.amount)}</td>
                             <td className="p-2">{e.notes || '—'}</td>
@@ -1135,6 +1165,69 @@ export default function Customers() {
           </div>
         </form>
       </Modal>
+
+      {canReverseStoreCredit && (
+      <Modal
+        isOpen={reverseOpen}
+        onClose={() => { if (!reverseSaving) setReverseOpen(false); }}
+        title={t('customers.storeCreditReverseTitle')}
+        size="md"
+      >
+        <form
+          className="space-y-3 text-sm"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!selected?.id || !reverseTarget?.id) return;
+            setReverseSaving(true);
+            try {
+              await customersAPI.reverseStoreCreditDeposit(selected.id, reverseTarget.id, {
+                notes: reverseNotes,
+              });
+              toast.success(t('customers.storeCreditReverseSaved'));
+              setReverseOpen(false);
+              setReverseTarget(null);
+              const { data } = await customersAPI.get(selected.id);
+              setSelected(data.data);
+            } catch (err) {
+              const code = err.response?.data?.error?.code;
+              const message = code === 'REVERSAL_EXCEEDS_BALANCE'
+                ? t('customers.storeCreditReverseExceeds')
+                : code === 'ALREADY_REVERSED'
+                  ? t('customers.storeCreditAlreadyReversed')
+                  : code === 'FORBIDDEN'
+                    ? t('customers.storeCreditReverseForbidden')
+                    : (err.response?.data?.error?.message || t('common.error'));
+              toast.error(message);
+            } finally {
+              setReverseSaving(false);
+            }
+          }}
+        >
+          <p className="text-xs text-gray-600">{t('customers.storeCreditReverseHint')}</p>
+          <p className="font-medium">{fmt(reverseTarget?.amount)}</p>
+          <div>
+            <label className="block text-sm font-medium mb-1">{t('customers.storeCreditNotes')}</label>
+            <textarea
+              required
+              minLength={3}
+              rows={3}
+              value={reverseNotes}
+              onChange={(ev) => setReverseNotes(ev.target.value)}
+              className="input-field"
+              placeholder={t('customers.storeCreditNotesPlaceholder')}
+            />
+          </div>
+          <div className="flex gap-2 justify-end pt-2">
+            <button type="button" onClick={() => setReverseOpen(false)} className="btn-secondary" disabled={reverseSaving}>
+              {t('common.cancel')}
+            </button>
+            <button type="submit" className="btn-primary" disabled={reverseSaving}>
+              {reverseSaving ? t('common.loading') : t('customers.storeCreditReverse')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      )}
     </div>
   );
 }

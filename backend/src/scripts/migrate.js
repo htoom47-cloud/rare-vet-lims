@@ -1071,19 +1071,47 @@ async function applyPatches() {
       CREATE TABLE IF NOT EXISTS customer_store_credit_entries (
         id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
         customer_id UUID NOT NULL REFERENCES customers(id),
-        entry_type TEXT NOT NULL CHECK (entry_type IN ('deposit', 'apply')),
+        entry_type TEXT NOT NULL CHECK (entry_type IN ('deposit', 'apply', 'reversal')),
         amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
         method TEXT,
         invoice_id UUID REFERENCES invoices(id) ON DELETE SET NULL,
         payment_id UUID REFERENCES payments(id) ON DELETE SET NULL,
         notes TEXT,
         created_by UUID REFERENCES users(id),
+        reverses_entry_id UUID REFERENCES customer_store_credit_entries(id),
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_store_credit_entries_customer
         ON customer_store_credit_entries (customer_id, created_at DESC)
+    `);
+    await client.query(`
+      ALTER TABLE customer_store_credit_entries
+        ADD COLUMN IF NOT EXISTS reverses_entry_id UUID REFERENCES customer_store_credit_entries(id)
+    `);
+    await client.query(`
+      DO $$
+      DECLARE
+        def text;
+      BEGIN
+        SELECT pg_get_constraintdef(oid) INTO def
+        FROM pg_constraint
+        WHERE conname = 'customer_store_credit_entries_entry_type_check';
+
+        IF def IS NULL OR position('''reversal''' in def) = 0 THEN
+          ALTER TABLE customer_store_credit_entries
+            DROP CONSTRAINT IF EXISTS customer_store_credit_entries_entry_type_check;
+          ALTER TABLE customer_store_credit_entries
+            ADD CONSTRAINT customer_store_credit_entries_entry_type_check
+            CHECK (entry_type IN ('deposit', 'apply', 'reversal'));
+        END IF;
+      END $$
+    `);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_store_credit_entry_reversal
+        ON customer_store_credit_entries (reverses_entry_id)
+        WHERE reverses_entry_id IS NOT NULL
     `);
     await client.query(`
       INSERT INTO ledger_accounts (code, name, name_ar, type)

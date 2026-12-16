@@ -180,22 +180,26 @@ const getDailyCollections = async (date) => {
   let depositRows = [];
   try {
     const listed = await query(
-      `SELECT e.amount, e.method, e.created_at, c.full_name AS customer_name
+      `SELECT e.amount, e.method, e.created_at, e.entry_type, c.full_name AS customer_name
        FROM customer_store_credit_entries e
        LEFT JOIN customers c ON c.id = e.customer_id
-       WHERE e.entry_type = 'deposit'
+       WHERE e.entry_type IN ('deposit', 'reversal')
          AND ${labDateSql('e.created_at')} = $1::date
        ORDER BY e.created_at DESC`,
       [day]
     );
-    depositRows = listed.rows.map((row) => ({
-      invoice_number: null,
-      customer_name: row.customer_name,
-      method: row.method,
-      amount: row.amount,
-      created_at: row.created_at,
-      kind: 'store_credit_deposit',
-    }));
+    depositRows = listed.rows.map((row) => {
+      const amountH = toHalalas(row.amount);
+      const signedH = row.entry_type === 'reversal' ? -amountH : amountH;
+      return {
+        invoice_number: null,
+        customer_name: row.customer_name,
+        method: row.method,
+        amount: fromHalalas(signedH),
+        created_at: row.created_at,
+        kind: row.entry_type === 'reversal' ? 'store_credit_deposit_reversal' : 'store_credit_deposit',
+      };
+    });
   } catch (err) {
     if (err.code !== TABLE_MISSING && err.code !== COLUMN_MISSING) throw err;
   }
@@ -359,14 +363,24 @@ const getRevenueSummary = async (from, to) => {
 const TABLE_MISSING = '42P01';
 const COLUMN_MISSING = '42703';
 
-/** Cash, card, transfer, or Tamara received when customer credit was added. Not invoice payments. */
+/**
+ * Cash, card, transfer, or Tamara received when customer credit was added.
+ * Not invoice payments. A deposit reversal on its own date subtracts the same method.
+ */
 const sumStoreCreditDeposits = async (fromDate, toDate, client = null) => {
   const q = client ? client.query.bind(client) : query;
   try {
     const { rows } = await q(
-      `SELECT COALESCE(method, '') AS method, COALESCE(SUM(amount), 0) AS total
+      `SELECT COALESCE(method, '') AS method,
+              COALESCE(SUM(
+                CASE
+                  WHEN entry_type = 'deposit' THEN amount
+                  WHEN entry_type = 'reversal' THEN -amount
+                  ELSE 0
+                END
+              ), 0) AS total
        FROM customer_store_credit_entries
-       WHERE entry_type = 'deposit'
+       WHERE entry_type IN ('deposit', 'reversal')
          AND ${labDateSql('created_at')} BETWEEN $1::date AND $2::date
        GROUP BY method`,
       [fromDate, toDate]
