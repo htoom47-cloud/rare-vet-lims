@@ -138,9 +138,10 @@ const listForCustomer = async (customerId, { from, to, panel } = {}) => {
     sql += ` AND ${labDateSql('s.created_at')} <= $${params.length}::date`;
   }
   const nullCheck = mode === 'elisa' ? 'rv_result.value' : 'rv.value';
-  sql += ` ORDER BY s.created_at ASC, a.animal_code ASC, (${nullCheck} IS NULL) ASC LIMIT 1000`;
+  // Cap unique samples at 2000; fetch extra raw rows for collapseBySample duplicates.
+  sql += ` ORDER BY s.created_at ASC, a.animal_code ASC, (${nullCheck} IS NULL) ASC LIMIT 4000`;
   const result = await query(sql, params);
-  return collapseBySample(result.rows.map(normalizeRow)).slice(0, 500);
+  return collapseBySample(result.rows.map(normalizeRow)).slice(0, 2000);
 };
 
 const loadOwnedRow = async (customerId, sampleTestId, panel) => {
