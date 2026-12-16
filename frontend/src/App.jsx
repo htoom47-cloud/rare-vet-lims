@@ -39,8 +39,6 @@ import Parasitology from './pages/Parasitology';
 import BrucellaList from './pages/BrucellaList';
 import ParasitologyUpload from './pages/ParasitologyUpload';
 import ReceptionDisplay from './pages/ReceptionDisplay';
-import AiPro from './pages/AiPro';
-import AiManagement from './pages/AiManagement';
 
 export default function App() {
   return (
@@ -101,8 +99,6 @@ export default function App() {
               <Route path="reference-ranges" element={<ProtectedRoute permission="reference_ranges.manage"><ReferenceRanges /></ProtectedRoute>} />
               <Route path="report-mastering" element={<ProtectedRoute permission="reference_ranges.manage"><ReportMastering /></ProtectedRoute>} />
               <Route path="animal-trends" element={<ProtectedRoute permission="results.view"><AnimalTrends /></ProtectedRoute>} />
-              <Route path="ai-pro" element={<ProtectedRoute permission="ai.pro.use"><AiPro /></ProtectedRoute>} />
-              <Route path="ai-management" element={<ProtectedRoute permission="ai.pro.manage"><AiManagement /></ProtectedRoute>} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

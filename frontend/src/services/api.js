@@ -630,37 +630,4 @@ export const trashAPI = {
   purgeExpired: () => api.post('/trash/purge-expired'),
 };
 
-/** RareVet AI Pro (feature-flagged; server returns 403 until enabled). */
-export const rarevetAiAPI = {
-  status: () => api.get('/ai/status'),
-  probeProvider: () => api.post('/ai/provider/probe', {}, { timeout: 60000 }),
-  settings: () => api.get('/ai/settings'),
-  updateSettings: (data) => api.put('/ai/settings', data),
-  usage: () => api.get('/ai/usage'),
-  knowledge: () => api.get('/ai/knowledge'),
-  createKnowledge: (data) => api.post('/ai/knowledge', data),
-  updateKnowledge: (id, data) => api.put(`/ai/knowledge/${id}`, data),
-  deleteKnowledge: (id) => api.delete(`/ai/knowledge/${id}`),
-  approveKnowledge: (id) => api.post(`/ai/knowledge/${id}/approve`),
-  setKnowledgeActive: (id, is_active) => api.post(`/ai/knowledge/${id}/active`, { is_active }),
-  uploadKnowledge: (formData) => api.post('/ai/knowledge/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 120000,
-  }),
-  analyzeSample: (sampleId, data) => api.post(`/ai/pro/samples/${sampleId}/analyze`, data || {}, { timeout: 120000 }),
-  sampleContext: (sampleId) => api.get(`/ai/pro/samples/${sampleId}/context`),
-  listAnalyses: (sampleId) => api.get(`/ai/pro/samples/${sampleId}/analyses`),
-  conversations: () => api.get('/ai/pro/conversations'),
-  createConversation: (data) => api.post('/ai/pro/conversations', data),
-  updateConversation: (id, data) => api.patch(`/ai/pro/conversations/${id}`, data),
-  deleteConversation: (id) => api.delete(`/ai/pro/conversations/${id}`),
-  getConversation: (id) => api.get(`/ai/pro/conversations/${id}`),
-  sendMessage: (id, data) => api.post(`/ai/pro/conversations/${id}/messages`, data, { timeout: 120000 }),
-  statementPdf: (customerId, params) => api.get(`/ai/pro/customers/${customerId}/statement.pdf`, { params, responseType: 'blob' }),
-  statementExcel: (customerId, params) => api.get(`/ai/pro/customers/${customerId}/statement.xls`, { params, responseType: 'blob' }),
-  qcSummary: (params) => api.get('/ai/pro/tools/qc', { params }),
-  microscopyAssist: (data) => api.post('/ai/pro/microscopy/assist', data || {}, { timeout: 120000 }),
-  feedback: (data) => api.post('/ai/feedback', data),
-};
-
 export default api;

@@ -20,7 +20,6 @@ const portal = read('../services/portal.service.js');
 const portalSync = read('../services/portal-sync.service.js');
 const ready = read('../services/customer-report-notifications.utils.js');
 const reports = read('../services/reports.service.js');
-const aiRoutes = read('../routes/ai.routes.js');
 const aiSettings = read('../services/ai/ai-settings.service.js');
 const storage = read('../config/storage.js');
 const ci = read('../../../.github/workflows/ci.yml');
@@ -116,12 +115,13 @@ check('report insert locks the sample and does not recreate a unique index', () 
   assert.ok(migrate.includes('DROP INDEX IF EXISTS idx_reports_sample_id_unique'));
 });
 
-check('AI probe and enabling toggles stay behind the env flags', () => {
-  assert.ok(/router\.post\('\/provider\/probe', requireEnvPro/.test(aiRoutes));
+check('staff assistant cannot be enabled; client toggle stays behind its env flag', () => {
+  assert.ok(!fs.existsSync(path.join(__dirname, '../routes/ai.routes.js')));
+  assert.ok(aiSettings.includes('pro_enabled: false'));
   assert.ok(aiSettings.includes('AI_PRO_DISABLED'));
   assert.ok(aiSettings.includes('AI_CLIENT_DISABLED'));
-  assert.ok(aiSettings.includes('!env.features.rarevetAiPro'));
   assert.ok(aiSettings.includes('!env.features.rarevetAiClient'));
+  assert.ok(!aiSettings.includes('rarevetAiPro'));
 });
 
 check('cancellation backfill is manual and stays out of boot', () => {

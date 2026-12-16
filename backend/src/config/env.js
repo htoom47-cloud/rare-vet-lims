@@ -187,12 +187,7 @@ const env = {
      */
     semenAnalysis: process.env.SEMEN_ANALYSIS_ENABLED === 'true',
     /**
-     * When true: RareVet AI Pro UI/routes may be toggled on from AI Management.
-     * Default false. Admin DB toggle still required (pro_enabled).
-     */
-    rarevetAiPro: process.env.RAREVET_AI_PRO_ENABLED === 'true',
-    /**
-     * When true: RareVet AI Client UI/routes may be toggled on from AI Management.
+     * When true: RareVet AI Client portal routes may run.
      * Default false. Admin DB toggle still required (client_enabled).
      */
     rarevetAiClient: process.env.RAREVET_AI_CLIENT_ENABLED === 'true',

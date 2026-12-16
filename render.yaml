@@ -112,10 +112,8 @@ services:
         value: /tmp/uploads-backups
       - key: UPLOAD_BACKUP_RETENTION_DAYS
         value: "14"
-      # RareVet AI — flags stay off until an explicit production approval.
-      # DB toggles also default false. GROQ_API_KEY is set in the Render dashboard, not in git.
-      - key: RAREVET_AI_PRO_ENABLED
-        value: "false"
+      # Portal client AI stays off until an explicit production approval.
+      # GROQ_API_KEY is set in the Render dashboard, not in git.
       - key: RAREVET_AI_CLIENT_ENABLED
         value: "false"
       - key: RAREVET_AI_PROVIDER
