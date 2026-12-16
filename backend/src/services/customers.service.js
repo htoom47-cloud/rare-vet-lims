@@ -67,7 +67,7 @@ const list = async ({ search, mobile, page, limit, readyToSend, kind }) => {
   params.push(l, offset);
   const result = await query(
     `SELECT c.*, (SELECT COUNT(*) FROM animals a WHERE a.owner_id = c.id) as animal_count,
-            (SELECT COUNT(*) FROM samples s WHERE s.customer_id = c.id) as sample_count
+            (SELECT COUNT(*)::int FROM samples s WHERE s.customer_id = c.id AND ${notDeleted('s')}) as sample_count
      FROM customers c ${where}
      ORDER BY c.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
@@ -86,10 +86,14 @@ const getById = async (id) => {
 const getProfile = async (id) => {
   const customer = await getById(id);
 
-  const [animals, samples, statement] = await Promise.all([
+  const [animals, samples, sampleCount, statement] = await Promise.all([
     query('SELECT * FROM animals WHERE owner_id = $1 ORDER BY created_at DESC', [id]),
     query(`SELECT s.*, a.animal_code FROM samples s LEFT JOIN animals a ON s.animal_id = a.id
-           WHERE s.customer_id = $1 ORDER BY s.created_at DESC LIMIT 50`, [id]),
+           WHERE s.customer_id = $1 AND ${notDeleted('s')} ORDER BY s.created_at DESC LIMIT 50`, [id]),
+    query(
+      `SELECT COUNT(*)::int AS sample_count FROM samples s WHERE s.customer_id = $1 AND ${notDeleted('s')}`,
+      [id]
+    ),
     getCustomerStatement(id),
   ]);
 
@@ -108,6 +112,7 @@ const getProfile = async (id) => {
   return {
     ...customer,
     animals: animals.rows,
+    sample_count: sampleCount.rows[0]?.sample_count ?? 0,
     samples: samples.rows,
     payments: statement.payments,
     invoices: statement.invoices,

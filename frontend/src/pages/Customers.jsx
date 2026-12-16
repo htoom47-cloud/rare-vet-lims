@@ -384,6 +384,11 @@ export default function Customers() {
       }]
       : []),
     { key: 'animal_count', label: 'Animals' },
+    {
+      key: 'sample_count',
+      label: t('customers.sampleCount'),
+      render: (r) => Number(r.sample_count ?? 0),
+    },
     { key: 'actions', label: t('common.actions'), render: (r) => (
       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
         <button type="button" onClick={() => viewProfile(r)} className="text-primary-600 text-sm hover:underline">{t('common.view')}</button>
@@ -550,6 +555,10 @@ export default function Customers() {
               <div>
                 <span className="text-gray-500">{t('customers.kind')}:</span>{' '}
                 {selected.kind === 'veterinarian' ? t('customers.kindVeterinarian') : t('customers.kindCustomer')}
+              </div>
+              <div>
+                <span className="text-gray-500">{t('customers.sampleCount')}:</span>{' '}
+                <span className="font-semibold">{Number(selected.sample_count ?? 0)}</span>
               </div>
               <div><span className="text-gray-500">{t('customers.balance')}:</span> {fmt(selected.account_balance)}</div>
               <div><span className="text-gray-500">{t('customers.creditLimit')}:</span> {fmt(selected.credit_limit)}</div>
@@ -924,7 +933,9 @@ export default function Customers() {
             <div className="text-sm space-y-1">
               {selected.animals?.map((a) => <p key={a.id}>{a.animal_code} - {a.animal_type} ({a.name_tag})</p>)}
             </div>
-            <h4 className="font-semibold">Recent Samples</h4>
+            <h4 className="font-semibold">
+              {t('customers.recentSamples')} ({Number(selected.sample_count ?? selected.samples?.length ?? 0)})
+            </h4>
             <div className="text-sm space-y-1">
               {selected.samples?.slice(0, 5).map((s) => <p key={s.id}>{s.sample_code} - {s.status}</p>)}
             </div>
