@@ -249,6 +249,10 @@ const storeCreditDepositSchema = Joi.object({
   notes: Joi.string().trim().min(3).max(1000).required(),
 });
 
+const storeCreditReversalSchema = Joi.object({
+  notes: Joi.string().trim().min(3).max(1000).required(),
+});
+
 const creditNoteSchema = Joi.object({
   invoice_id: Joi.string().uuid().required(),
   reason: Joi.string().trim().min(3).max(1000).required(),
@@ -495,6 +499,7 @@ module.exports = {
   discountPresetSchema,
   paymentSchema,
   storeCreditDepositSchema,
+  storeCreditReversalSchema,
   creditNoteSchema,
   refundSchema,
   inventorySchema,

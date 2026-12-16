@@ -1,9 +1,9 @@
 const express = require('express');
 const service = require('../services/customers.service');
 const reportNotify = require('../services/customer-report-notifications.service');
-const { authenticate, authorize } = require('../middleware/auth');
+const { authenticate, authorize, requireAdmin } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { customerSchema, entitlementSchema, storeCreditDepositSchema } = require('../validators/schemas');
+const { customerSchema, entitlementSchema, storeCreditDepositSchema, storeCreditReversalSchema } = require('../validators/schemas');
 const entitlements = require('../services/entitlements.service');
 const storeCredit = require('../services/customer-store-credit.service');
 const { PERMISSIONS } = require('../utils/permissions');
@@ -118,6 +118,25 @@ router.post(
   async (req, res, next) => {
     try {
       const data = await storeCredit.deposit(req.params.id, req.body, req.user.id, req);
+      res.status(201).json({ success: true, data });
+    } catch (err) { next(err); }
+  }
+);
+
+router.post(
+  '/:id/store-credit/:entryId/reverse',
+  requireAdmin,
+  validate(storeCreditReversalSchema),
+  auditLog('reverse', 'customer_store_credit'),
+  async (req, res, next) => {
+    try {
+      const data = await storeCredit.reverseDeposit(
+        req.params.id,
+        req.params.entryId,
+        req.body,
+        req.user,
+        req
+      );
       res.status(201).json({ success: true, data });
     } catch (err) { next(err); }
   }

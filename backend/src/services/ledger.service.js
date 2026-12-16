@@ -8,6 +8,10 @@ const {
   buildRefundJournalLines,
   buildCreditNoteJournalLines,
 } = require('../utils/invoice-settlement');
+const {
+  buildStoreCreditDepositJournalLines,
+  buildStoreCreditDepositReversalJournalLines,
+} = require('../utils/store-credit-journal');
 
 const DEFAULT_ACCOUNTS = [
   { code: '1010', name: 'Cash', name_ar: 'النقد', type: 'asset' },
@@ -181,16 +185,39 @@ const postStoreCreditDeposit = async (entry, userId, client) => {
   const cashCode = cashAccountForMethod(entry.method);
   const cashId = await getAccountId(cashCode, client);
   const liabilityId = await getAccountId('2200', client);
-  const amountHalalas = toHalalas(entry.amount);
-  if (amountHalalas <= 0) return null;
-  const value = fromHalalas(amountHalalas);
-  const lines = [
-    { accountId: cashId, debit: value, credit: 0 },
-    { accountId: liabilityId, debit: 0, credit: value },
-  ];
+  const lines = buildStoreCreditDepositJournalLines({
+    amount: entry.amount,
+    cashId,
+    liabilityId,
+  });
+  if (!lines.length) return null;
   return createEntry(
     `Store credit deposit ${entry.id}`,
     'store_credit_deposit',
+    entry.id,
+    userId,
+    lines,
+    client
+  );
+};
+
+/**
+ * Reverse a store-credit deposit: Dr 2200, Cr the original cash/bank account.
+ * The original deposit journal stays. source_id is the reversal row.
+ */
+const postStoreCreditDepositReversal = async (entry, userId, client) => {
+  const cashCode = cashAccountForMethod(entry.method);
+  const cashId = await getAccountId(cashCode, client);
+  const liabilityId = await getAccountId('2200', client);
+  const lines = buildStoreCreditDepositReversalJournalLines({
+    amount: entry.amount,
+    cashId,
+    liabilityId,
+  });
+  if (!lines.length) return null;
+  return createEntry(
+    `Reverse store credit deposit ${entry.reverses_entry_id || entry.id}`,
+    'store_credit_deposit_reversal',
     entry.id,
     userId,
     lines,
@@ -287,6 +314,7 @@ module.exports = {
   postInvoiceCancellation,
   postPayment,
   postStoreCreditDeposit,
+  postStoreCreditDepositReversal,
   postStoreCreditApply,
   postRefund,
   postCreditNote,
