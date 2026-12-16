@@ -14,9 +14,44 @@ import { printInvoiceToEpson, EPSON_PRINT_ERROR } from '../utils/epsonPrint';
 import { labDay } from '../utils/accountingTime';
 import { invoiceDisplayStatus, invoiceNeedsPayment } from '../utils/invoiceDisplay';
 import { storedInvoiceAmounts } from '../utils/invoiceListAmounts';
+import { closingReportDisplay } from '../utils/closingReportView';
 import CreditNotePanel from '../components/billing/CreditNotePanel';
 
 const fmt = (n) => `SAR ${parseFloat(n || 0).toFixed(2)}`;
+
+function ClosingFigures({ summary, t }) {
+  const countLabels = new Set([
+    t('accounting.invoiceCount'),
+    t('accounting.unpaidCount'),
+    t('accounting.cancelledCount'),
+  ]);
+  const cards = [
+    [t('accounting.invoicedTotal'), summary.invoiced_total],
+    [t('billing.paymentMethods.cash'), summary.by_method?.cash],
+    [t('billing.paymentMethods.card'), summary.by_method?.card],
+    [t('billing.paymentMethods.bank_transfer'), summary.by_method?.bank_transfer],
+    [t('billing.paymentMethods.credit'), summary.by_method?.credit],
+    [t('accounting.totalVat'), summary.tax_total],
+    [t('billing.discount'), summary.discount_total],
+    [t('accounting.refundsTotal'), summary.refunds_total],
+    [t('accounting.netCollection'), summary.net_collections],
+    [t('accounting.cashPurchaseOutflows'), summary.cash_purchase_outflows ?? 0],
+    [t('accounting.expectedCash'), summary.expected_cash ?? summary.net_collections],
+    [t('accounting.invoiceCount'), summary.invoice_count],
+    [t('accounting.unpaidCount'), summary.unpaid_count],
+    [t('accounting.cancelledCount'), summary.cancelled_count],
+  ];
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {cards.map(([label, val]) => (
+        <div key={label} className="card p-4">
+          <p className="text-xs text-gray-500">{label}</p>
+          <p className="text-lg font-bold">{typeof val === 'number' && !countLabels.has(label) ? fmt(val) : (val ?? 0)}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
 const today = () => labDay();
 const refundableOf = (payment) => {
   if (!payment) return 0;
@@ -448,6 +483,7 @@ export default function AccountingReports() {
   ];
 
   const needsRange = ['vat', 'cancelled', 'byService', 'byCustomer'].includes(reportTab);
+  const reportView = closingReportDisplay(closingData);
 
   return (
     <div className="space-y-5">
@@ -648,29 +684,16 @@ export default function AccountingReports() {
                   <p>{t('accounting.closedBy')}: {closingData.closing.closed_by_name} — {new Date(closingData.closing.closed_at).toLocaleString()}</p>
                 </div>
               )}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {[
-                  [t('accounting.invoicedTotal'), closingData.summary.invoiced_total],
-                  [t('billing.paymentMethods.cash'), closingData.summary.by_method?.cash],
-                  [t('billing.paymentMethods.card'), closingData.summary.by_method?.card],
-                  [t('billing.paymentMethods.bank_transfer'), closingData.summary.by_method?.bank_transfer],
-                  [t('billing.paymentMethods.credit'), closingData.summary.by_method?.credit],
-                  [t('accounting.totalVat'), closingData.summary.tax_total],
-                  [t('billing.discount'), closingData.summary.discount_total],
-                  [t('accounting.refundsTotal'), closingData.summary.refunds_total],
-                  [t('accounting.netCollection'), closingData.summary.net_collections],
-                  [t('accounting.cashPurchaseOutflows'), closingData.summary.cash_purchase_outflows ?? 0],
-                  [t('accounting.expectedCash'), closingData.summary.expected_cash ?? closingData.summary.net_collections],
-                  [t('accounting.invoiceCount'), closingData.summary.invoice_count],
-                  [t('accounting.unpaidCount'), closingData.summary.unpaid_count],
-                  [t('accounting.cancelledCount'), closingData.summary.cancelled_count],
-                ].map(([label, val]) => (
-                  <div key={label} className="card p-4">
-                    <p className="text-xs text-gray-500">{label}</p>
-                    <p className="text-lg font-bold">{typeof val === 'number' && label !== t('accounting.invoiceCount') && label !== t('accounting.unpaidCount') && label !== t('accounting.cancelledCount') ? fmt(val) : (val ?? 0)}</p>
-                  </div>
-                ))}
-              </div>
+              {reportView.approved && (
+                <section className="space-y-2">
+                  <h3 className="font-semibold">{t('accounting.approvedClosing')}</h3>
+                  <ClosingFigures summary={reportView.approved} t={t} />
+                </section>
+              )}
+              <section className="space-y-2">
+                <h3 className="font-semibold">{t('accounting.liveReport')}</h3>
+                <ClosingFigures summary={reportView.live} t={t} />
+              </section>
               <p className="text-sm text-gray-500">{t('accounting.countedCashNotStored')}</p>
             </>
           )}
