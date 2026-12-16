@@ -13,9 +13,45 @@ import Modal from '../components/ui/Modal';
 import { printInvoiceToEpson, EPSON_PRINT_ERROR } from '../utils/epsonPrint';
 import { labDay } from '../utils/accountingTime';
 import { invoiceDisplayStatus, invoiceNeedsPayment } from '../utils/invoiceDisplay';
+import { storedInvoiceAmounts } from '../utils/invoiceListAmounts';
+import { closingReportDisplay } from '../utils/closingReportView';
 import CreditNotePanel from '../components/billing/CreditNotePanel';
 
 const fmt = (n) => `SAR ${parseFloat(n || 0).toFixed(2)}`;
+
+function ClosingFigures({ summary, t }) {
+  const countLabels = new Set([
+    t('accounting.invoiceCount'),
+    t('accounting.unpaidCount'),
+    t('accounting.cancelledCount'),
+  ]);
+  const cards = [
+    [t('accounting.invoicedTotal'), summary.invoiced_total],
+    [t('billing.paymentMethods.cash'), summary.by_method?.cash],
+    [t('billing.paymentMethods.card'), summary.by_method?.card],
+    [t('billing.paymentMethods.bank_transfer'), summary.by_method?.bank_transfer],
+    [t('billing.paymentMethods.credit'), summary.by_method?.credit],
+    [t('accounting.totalVat'), summary.tax_total],
+    [t('billing.discount'), summary.discount_total],
+    [t('accounting.refundsTotal'), summary.refunds_total],
+    [t('accounting.netCollection'), summary.net_collections],
+    [t('accounting.cashPurchaseOutflows'), summary.cash_purchase_outflows ?? 0],
+    [t('accounting.expectedCash'), summary.expected_cash ?? summary.net_collections],
+    [t('accounting.invoiceCount'), summary.invoice_count],
+    [t('accounting.unpaidCount'), summary.unpaid_count],
+    [t('accounting.cancelledCount'), summary.cancelled_count],
+  ];
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {cards.map(([label, val]) => (
+        <div key={label} className="card p-4">
+          <p className="text-xs text-gray-500">{label}</p>
+          <p className="text-lg font-bold">{typeof val === 'number' && !countLabels.has(label) ? fmt(val) : (val ?? 0)}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
 const today = () => labDay();
 const refundableOf = (payment) => {
   if (!payment) return 0;
@@ -447,6 +483,7 @@ export default function AccountingReports() {
   ];
 
   const needsRange = ['vat', 'cancelled', 'byService', 'byCustomer'].includes(reportTab);
+  const reportView = closingReportDisplay(closingData);
 
   return (
     <div className="space-y-5">
@@ -542,7 +579,9 @@ export default function AccountingReports() {
                   <th className="p-3 font-semibold">{t('billing.invoice')}</th>
                   <th className="p-3 font-semibold">{t('customers.fullName')}</th>
                   <th className="p-3 font-semibold">{t('common.date')}</th>
-                  <th className="p-3 font-semibold">{t('billing.subtotal')}</th>
+                  <th className="p-3 font-semibold">{t('billing.amountBeforeDiscount')}</th>
+                  <th className="p-3 font-semibold">{t('billing.discount')}</th>
+                  <th className="p-3 font-semibold">{t('billing.netBeforeTax')}</th>
                   <th className="p-3 font-semibold">{t('billing.tax')}</th>
                   <th className="p-3 font-semibold">{t('billing.total')}</th>
                   <th className="p-3 font-semibold">{t('billing.paymentMethod')}</th>
@@ -552,15 +591,19 @@ export default function AccountingReports() {
               </thead>
               <tbody>
                 {invoiceLoading ? (
-                  <tr><td colSpan={9} className="p-8 text-center text-gray-500">{t('common.loading')}</td></tr>
-                ) : invoices.map((inv) => (
+                  <tr><td colSpan={11} className="p-8 text-center text-gray-500">{t('common.loading')}</td></tr>
+                ) : invoices.map((inv) => {
+                  const amounts = storedInvoiceAmounts(inv);
+                  return (
                   <tr key={inv.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800/50">
                     <td className="p-3 font-medium">{inv.invoice_number}</td>
                     <td className="p-3">{inv.customer_name}</td>
                     <td className="p-3">{new Date(inv.created_at).toLocaleDateString()}</td>
-                    <td className="p-3">{fmt(inv.subtotal)}</td>
-                    <td className="p-3">{fmt(inv.tax_amount)}</td>
-                    <td className="p-3 font-semibold">{fmt(inv.total)}</td>
+                    <td className="p-3">{fmt(amounts.beforeDiscount)}</td>
+                    <td className="p-3">{fmt(amounts.discount)}</td>
+                    <td className="p-3">{fmt(amounts.netBeforeTax)}</td>
+                    <td className="p-3">{fmt(amounts.tax)}</td>
+                    <td className="p-3 font-semibold">{fmt(amounts.total)}</td>
                     <td className="p-3 text-xs">
                       {(inv.payment_methods || '').split(',').filter(Boolean).map((m) => paymentMethodLabel(m)).join('، ') || '—'}
                     </td>
@@ -597,7 +640,8 @@ export default function AccountingReports() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             {!invoiceLoading && !invoices.length && (
@@ -640,29 +684,17 @@ export default function AccountingReports() {
                   <p>{t('accounting.closedBy')}: {closingData.closing.closed_by_name} — {new Date(closingData.closing.closed_at).toLocaleString()}</p>
                 </div>
               )}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {[
-                  [t('accounting.invoicedTotal'), closingData.summary.invoiced_total],
-                  [t('billing.paymentMethods.cash'), closingData.summary.by_method?.cash],
-                  [t('billing.paymentMethods.card'), closingData.summary.by_method?.card],
-                  [t('billing.paymentMethods.bank_transfer'), closingData.summary.by_method?.bank_transfer],
-                  [t('billing.paymentMethods.credit'), closingData.summary.by_method?.credit],
-                  [t('accounting.totalVat'), closingData.summary.tax_total],
-                  [t('billing.discount'), closingData.summary.discount_total],
-                  [t('accounting.refundsTotal'), closingData.summary.refunds_total],
-                  [t('accounting.netCollection'), closingData.summary.net_collections],
-                  [t('accounting.cashPurchaseOutflows'), closingData.summary.cash_purchase_outflows ?? 0],
-                  [t('accounting.expectedCash'), closingData.summary.expected_cash ?? closingData.summary.net_collections],
-                  [t('accounting.invoiceCount'), closingData.summary.invoice_count],
-                  [t('accounting.unpaidCount'), closingData.summary.unpaid_count],
-                  [t('accounting.cancelledCount'), closingData.summary.cancelled_count],
-                ].map(([label, val]) => (
-                  <div key={label} className="card p-4">
-                    <p className="text-xs text-gray-500">{label}</p>
-                    <p className="text-lg font-bold">{typeof val === 'number' && label !== t('accounting.invoiceCount') && label !== t('accounting.unpaidCount') && label !== t('accounting.cancelledCount') ? fmt(val) : (val ?? 0)}</p>
-                  </div>
-                ))}
-              </div>
+              {reportView.approved && (
+                <section className="space-y-2">
+                  <h3 className="font-semibold">{t('accounting.approvedClosing')}</h3>
+                  <ClosingFigures summary={reportView.approved} t={t} />
+                </section>
+              )}
+              <section className="space-y-2">
+                <h3 className="font-semibold">{t('accounting.liveReport')}</h3>
+                <ClosingFigures summary={reportView.live} t={t} />
+              </section>
+              <p className="text-sm text-gray-500">{t('accounting.countedCashNotStored')}</p>
             </>
           )}
         </div>
@@ -892,8 +924,15 @@ export default function AccountingReports() {
             <div className="grid grid-cols-2 gap-3">
               <div><span className="text-gray-500">{t('customers.fullName')}:</span> {detailInvoice.customer_name}</div>
               <div><span className="text-gray-500">{t('common.status')}:</span> <StatusBadge status={invoiceDisplayStatus(detailInvoice)} label={statusLabel(detailInvoice)} /></div>
-              <div><span className="text-gray-500">{t('billing.total')}:</span> <strong>{fmt(detailInvoice.total)}</strong></div>
+              <div><span className="text-gray-500">{t('billing.total')}:</span> <strong>{fmt(storedInvoiceAmounts(detailInvoice).total)}</strong></div>
               <div><span className="text-gray-500">{t('billing.balanceDue')}:</span> <strong className="text-amber-700">{fmt(detailInvoice.balance_due)}</strong></div>
+            </div>
+            <div className="bg-gray-50 dark:bg-gray-700/50 p-3 rounded-lg space-y-1">
+              <div className="flex justify-between"><span>{t('billing.amountBeforeDiscount')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).beforeDiscount)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.discount')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).discount)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.netBeforeTax')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).netBeforeTax)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.tax')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).tax)}</span></div>
+              <div className="flex justify-between font-semibold"><span>{t('billing.total')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).total)}</span></div>
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => openInvoicePdf(detailInvoice.id)} disabled={pdfLoading} className="btn-secondary text-sm flex items-center gap-1"><Download size={14} /> PDF</button>

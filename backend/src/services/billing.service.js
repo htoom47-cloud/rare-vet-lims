@@ -19,6 +19,7 @@ const { prepareCatalogItems } = require('../utils/vat');
 const { notDeleted } = require('../utils/soft-delete-sql');
 const { fromHalalas, toHalalas } = require('../utils/money');
 const { labDay, labDateSql } = require('../utils/accounting-time');
+const { storedInvoiceAmounts } = require('../utils/invoice-list-amounts');
 const {
   evaluatePayment,
   invoiceStatusAfterSettlement,
@@ -610,19 +611,24 @@ const processRefund = async (data, userId, req, options = {}) => {
 const exportInvoicesCsv = async (filters) => {
   // Cap export size — previous hard-coded 10000 ignored paginate's max(100) but still risky if cap changes.
   const { data } = await listInvoices({ ...filters, page: 1, limit: 500 });
-  const header = ['Invoice No', 'Customer', 'Date', 'Subtotal', 'VAT', 'Total', 'Paid', 'Balance', 'Status', 'Methods'];
-  const rows = data.map((r) => [
+  const header = ['Invoice No', 'Customer', 'Date', 'Amount before discount', 'Discount', 'Net before VAT', 'VAT', 'Total', 'Paid', 'Balance', 'Status', 'Methods'];
+  const rows = data.map((r) => {
+    const amounts = storedInvoiceAmounts(r);
+    return [
     r.invoice_number,
     r.customer_name,
     labDay(r.created_at),
-    parseFloat(r.subtotal).toFixed(2),
-    parseFloat(r.tax_amount).toFixed(2),
-    parseFloat(r.total).toFixed(2),
+    amounts.beforeDiscount.toFixed(2),
+    amounts.discount.toFixed(2),
+    amounts.netBeforeTax.toFixed(2),
+    amounts.tax.toFixed(2),
+    amounts.total.toFixed(2),
     parseFloat(r.total_paid || 0).toFixed(2),
     parseFloat(r.balance_due || 0).toFixed(2),
     r.status,
     r.payment_methods || '',
-  ]);
+  ];
+  });
   return [header, ...rows].map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
 };
 
