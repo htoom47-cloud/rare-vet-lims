@@ -45,10 +45,16 @@ export default function PortalInvoices() {
 
   return (
     <PortalLayout title={t('portal.myInvoices')} subtitle={t('portal.invoicesHint')} wide>
-      {!loading && invoices.length > 0 && (
-        <div className="premium-card px-4 py-3 mb-3 flex justify-between items-center">
-          <span className="text-sm text-muted-foreground">{t('billing.balanceDue')}</span>
-          <span className="text-lg font-bold text-amber-700">{fmt(totalDue)}</span>
+      {!loading && (
+        <div className="premium-card px-4 py-3 mb-3 flex justify-between items-center gap-3">
+          <div>
+            <span className="text-sm text-muted-foreground">{t('billing.balanceDue')}</span>
+            {invoices.length > 0 && <p className="text-lg font-bold text-amber-700">{fmt(totalDue)}</p>}
+          </div>
+          <Button type="button" variant="outline" onClick={() => portalInvoicesAPI.openStatement().catch(() => toast.error(t('billing.pdfFailed')))}>
+            <Download size={16} />
+            {t('portal.statementPdf')}
+          </Button>
         </div>
       )}
 

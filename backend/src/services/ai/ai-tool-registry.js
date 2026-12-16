@@ -10,6 +10,7 @@ const inventory = require('../inventory.service');
 const devices = require('../devices.service');
 const { getRecentQcSummary } = require('./ai-tools-pro');
 const { buildStatementView, methodLabel } = require('./ai-statement-view');
+const { loadStatementDocument } = require('../customer-statement-document.service');
 const {
   sampleSummary,
   findCustomers,
@@ -142,11 +143,19 @@ const getCustomerInvoices = async ({ customerId }) => {
 
 const getCustomerStatementTool = async ({ customerId, period }) => {
   const statement = await statementOf(customerId);
-  const view = buildStatementView(statement, period || null);
+  const view = await loadStatementDocument(customerId, period || null);
+  const side = view.summary.side === 'credit' ? 'له' : view.summary.side === 'due' ? 'عليه' : 'مسدد';
   return {
     summary: statement.summary,
     view,
-    text: `المستحق: ${sar(statement.summary.balance_due)}\nإجمالي المدفوعات: ${sar(statement.summary.total_paid)}`,
+    text: [
+      `المستحق: ${sar(statement.summary.balance_due)}`,
+      `إجمالي المدفوعات: ${sar(statement.summary.total_paid)}`,
+      `عدد العينات: ${view.summary.samples || 0}`,
+      `قيمة الفحوصات: ${sar(view.summary.charges)}`,
+      `المدفوعات المستلمة: ${sar(view.summary.receipts)}`,
+      `الرصيد: ${sar(Math.abs(view.summary.closing || 0))} ${side}`,
+    ].join('\n'),
     cards: moneyCards(statement.summary),
   };
 };

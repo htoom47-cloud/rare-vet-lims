@@ -6,6 +6,7 @@ const { query } = require('../../config/database');
 const { notDeleted } = require('../../utils/soft-delete-sql');
 const { getCustomerStatement } = require('../accounting.service');
 const { buildStatementView, methodLabel, riyadhDay } = require('./ai-statement-view');
+const { loadStatementDocument } = require('../customer-statement-document.service');
 const {
   extractCustomerName,
   normalizeArabic,
@@ -366,12 +367,36 @@ const resultSummary = async (customerId, ar) => {
   };
 };
 
+const sideWord = (side, ar) => {
+  if (side === 'credit') return ar ? 'له' : 'in credit';
+  if (side === 'due') return ar ? 'عليه' : 'due';
+  return ar ? 'مسدد' : 'settled';
+};
+
 const moneySections = async (customer, kinds, { period, ar }) => {
   const statement = await getCustomerStatement(customer.id);
-  const view = buildStatementView(statement, period);
+  let view = buildStatementView(statement, period);
+  if (kinds.includes('statement')) {
+    const document = await loadStatementDocument(customer.id, period);
+    view = {
+      ...document,
+      invoice_counts: view.invoice_counts,
+      credit_note_count: view.credit_note_count,
+      methods: view.methods,
+      summary: {
+        ...document.summary,
+        total_invoiced: statement.summary.total_invoiced,
+        total_paid: statement.summary.total_paid,
+        total_credited: statement.summary.total_credited,
+        balance_due: statement.summary.balance_due,
+        credit_limit: statement.summary.credit_limit,
+        store_credit_balance: statement.summary.store_credit_balance,
+      },
+    };
+  }
   const summary = view.summary;
   const blocks = [];
-  const methods = view.methods
+  const methods = (view.methods || [])
     .map((row) => `${methodLabel(row.method, ar)} ${sar(row.amount)} (${row.count})`)
     .join(ar ? '، ' : ', ');
   if (kinds.includes('balance') || kinds.includes('statement') || kinds.includes('invoices') || kinds.includes('payments') || kinds.includes('profile')) {
@@ -380,11 +405,19 @@ const moneySections = async (customer, kinds, { period, ar }) => {
       `${ar ? 'المستحق' : 'Balance due'}: ${sar(summary.balance_due)}`,
       `${ar ? 'إجمالي الفواتير' : 'Invoiced'}: ${sar(summary.total_invoiced)}`,
       `${ar ? 'إجمالي المدفوعات' : 'Payments'}: ${sar(summary.total_paid)}`,
-      `${ar ? 'الإشعارات الدائنة' : 'Credit notes'}: ${sar(summary.total_credited)} (${view.credit_note_count})`,
-      `${ar ? 'فواتير مسددة' : 'Settled invoices'}: ${view.invoice_counts.settled}`,
-      `${ar ? 'فواتير غير مسددة' : 'Open invoices'}: ${view.invoice_counts.open}`,
+      `${ar ? 'الإشعارات الدائنة' : 'Credit notes'}: ${sar(summary.total_credited)} (${view.credit_note_count || 0})`,
+      `${ar ? 'فواتير مسددة' : 'Settled invoices'}: ${view.invoice_counts?.settled || 0}`,
+      `${ar ? 'فواتير غير مسددة' : 'Open invoices'}: ${view.invoice_counts?.open || 0}`,
       methods ? `${ar ? 'طرق الدفع' : 'Payment methods'}: ${methods}` : '',
     ].filter(Boolean).join('\n'));
+  }
+  if (kinds.includes('statement')) {
+    blocks.push([
+      `${ar ? 'عدد العينات' : 'Samples'}: ${summary.samples || 0}`,
+      `${ar ? 'قيمة الفحوصات' : 'Charges'}: ${sar(summary.charges)}`,
+      `${ar ? 'المدفوعات المستلمة' : 'Receipts'}: ${sar(summary.receipts)}`,
+      `${ar ? 'الرصيد' : 'Balance'}: ${sar(Math.abs(summary.closing || 0))} ${sideWord(summary.side, ar)}`,
+    ].join('\n'));
   }
   return { statement, view, text: blocks.join('\n') };
 };
@@ -463,6 +496,14 @@ const buildAnswer = async (customer, kinds, text, options = {}) => {
     cards.push({ label: ar ? 'المدفوعات' : 'Payments', value: sar(statementView.summary.total_paid) });
     cards.push({ label: ar ? 'المستحق' : 'Due', value: sar(statementView.summary.balance_due) });
   }
+  if (statementView && allowed.includes('statement')) {
+    cards.push({ label: ar ? 'العينات' : 'Samples', value: String(statementView.summary.samples || 0) });
+    cards.push({ label: ar ? 'قيمة الفحوصات' : 'Charges', value: sar(statementView.summary.charges) });
+    cards.push({
+      label: ar ? 'الرصيد' : 'Balance',
+      value: `${sar(Math.abs(statementView.summary.closing || 0))} ${statementView.summary.side === 'credit' ? (ar ? 'له' : 'credit') : statementView.summary.side === 'due' ? (ar ? 'عليه' : 'due') : (ar ? 'مسدد' : 'settled')}`,
+    });
+  }
   const keptPeriod = period || options.memoryPeriod || null;
   const structured = {
     lookup: true,
@@ -485,11 +526,6 @@ const buildAnswer = async (customer, kinds, text, options = {}) => {
       customerId: customer.id,
       customerName: displayName(customer),
     };
-    if (statementView.payments_capped) {
-      lines.push(ar
-        ? 'المدفوعات المعروضة هي آخر 50 دفعة كما يعيدها كشف الحساب في النظام.'
-        : 'Payments shown are the latest 50 returned by the statement service.');
-    }
   }
 
   return {

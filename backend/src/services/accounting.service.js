@@ -67,7 +67,7 @@ const resyncAllCustomerArBalances = async (client = null) => {
   return { updated: result.rowCount || 0 };
 };
 
-const getCustomerStatement = async (customerId) => {
+const getCustomerStatement = async (customerId, options = {}) => {
   const customer = await query(
     `SELECT id, full_name, full_name_ar, mobile, credit_limit, account_balance,
             COALESCE(store_credit_balance, 0) AS store_credit_balance
@@ -100,7 +100,7 @@ const getCustomerStatement = async (customerId) => {
        WHERE p.customer_id = $1
          AND (p.invoice_id IS NULL OR ${notDeleted('i')})
        ORDER BY p.created_at DESC
-       LIMIT 50`,
+       ${options.allPayments ? '' : 'LIMIT 50'}`,
       [customerId]
     ),
     withCredits
