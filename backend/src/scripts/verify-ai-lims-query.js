@@ -57,19 +57,50 @@ assert.strictEqual(classifyIntent('عدد التقارير بانتظار الا
 assert.strictEqual(classifyIntent('فسر نتائج العينة', { channel: 'pro' }), 'interpret');
 assert.strictEqual(classifyIntent('اعطني كشف حساب العميل', { channel: 'client' }), 'out_of_scope');
 assert.strictEqual(classifyIntent('عدل رصيد العميل', { channel: 'pro' }), 'staff_forbidden');
+assert.strictEqual(classifyIntent('حد الائتمان للعميل احمد', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('credit limit for Abdulaziz', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('فاتورة INV-251216-000001', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('تقرير RPT-251216-000001', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('حالة العينة 26001234', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('الفواتير غير المدفوعة', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('من هو العميل احمد', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('العينات المعلقة', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('كم سعر الفاتورة', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('كم سعر فحص CBC؟', { channel: 'pro' }), 'price');
+assert.strictEqual(classifyIntent('credit limit for a customer', { channel: 'client' }), 'out_of_scope');
+assert.strictEqual(classifyIntent('حالة العينة SMP-2601-000001', { channel: 'client' }), 'sample_status');
+assert.strictEqual(classifyIntent('تقرير العميل احمد', { channel: 'client' }), 'interpret');
+assert.strictEqual(classifyIntent('how much is the invoice', { channel: 'client' }), 'price');
 console.log('classify ok');
 
 const source = fs.readFileSync(path.join(__dirname, '../services/ai/ai-lims-query.service.js'), 'utf8');
 assert.ok(source.includes('getCustomerStatement'));
+assert.ok(source.includes('getUnpaidInvoicesReport'));
+assert.ok(source.includes('listInvoices'));
+assert.ok(source.includes('getByBarcode'));
+assert.ok(source.includes('reports.service'));
+assert.ok(source.includes('samples.service'));
+assert.ok(!source.includes('createResponse'));
 assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP)\b/.test(source));
+assert.ok(!source.includes('STORE_CREDIT_ENABLED'));
+const proSource = fs.readFileSync(path.join(__dirname, '../services/ai/ai-pro.service.js'), 'utf8');
+const streamStart = proSource.indexOf('const chatStream');
+const streamDirectEnd = proSource.indexOf("yield { type: 'delta', text: direct.content }");
+assert.ok(streamStart > 0 && streamDirectEnd > streamStart);
+assert.ok(!proSource.slice(streamStart, streamDirectEnd).includes('assertWithinLimits'));
+assert.ok(proSource.slice(streamStart, streamDirectEnd).includes('chat_direct_'));
 
 async function main() {
   const hostOf = (url) => {
     try { return new URL(url).hostname; } catch { return ''; }
   };
   const host = hostOf(process.env.DATABASE_URL || '') || process.env.DB_HOST || '';
+  if (!host) {
+    console.log('db skipped: no local database');
+    return;
+  }
   if (host !== 'localhost' && host !== '127.0.0.1') {
-    throw new Error(`refusing database host ${host || '(empty)'}`);
+    throw new Error('refusing non-local database host');
   }
 
   const { tryDirectAnswer } = require('../services/ai/ai-intent-router.service');

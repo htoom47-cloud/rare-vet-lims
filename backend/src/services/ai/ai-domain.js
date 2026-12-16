@@ -65,6 +65,10 @@ const NAME_STOP = new Set([
   'تقارير', 'التقارير', 'تقاريره', 'تقاريرها', 'تقرير', 'حيوانات', 'حيواناته', 'حيوان',
   'نتائج', 'النتائج', 'نتائجه', 'عيناته', 'عيناتها', 'اليوم', 'الشهر', 'الاسبوع', 'الأسبوع',
   'لو', 'سمحت', 'فضلا', 'حق', 'عليه', 'عليها', 'وش', 'ابحث', 'بحث',
+  'ائتمان', 'الائتمان', 'حد', 'محفظة', 'المحفظة', 'دائنة',
+  'statement', 'invoice', 'invoices', 'credit', 'limit', 'note', 'notes', 'unpaid',
+  'balance', 'due', 'report', 'reports', 'who', 'show', 'find', 'pending', 'recent',
+  'open', 'account', 'store', 'status', 'barcode', 'owe', 'owes', 'is',
   'ال', 'آل', 'بن', 'ابن', 'عند', 'عنده', 'عندها', 'عندهم', 'عندهن', 'لدي', 'لديه', 'لديها',
   'منها', 'منهم', 'منهن', 'هذا', 'هذه', 'الشهر', 'الحالي', 'هالشهر', 'هالاسبوع', 'ذا',
   'نفس', 'بنفس', 'فترة', 'فتره', 'الفترة', 'الفتره', 'حقه', 'حقها',
@@ -75,12 +79,38 @@ const NAME_STOP = new Set([
   'جوده', 'جودة', 'رقابه', 'رقابة', 'احصائيات', 'إحصائيات', 'لوحه', 'لوحة',
 ]);
 
-const ACCOUNT_RE = /كشف\s*حساب|رصيد|مستحق|فواتير|فاتور|مدفوع|مسدد|اشعار|إشعار|تسوي|كم\s+عليه|وش\s+حساب|ابغى\s+كشف|أبغى\s+كشف|عطني\s+كشف|اعطني\s+كشف|أعطني\s+كشف/;
+const ACCOUNT_RE = /كشف\s*حساب|رصيد|مستحق|فواتير|فاتور|مدفوع|مسدد|اشعار|إشعار|تسوي|كم\s+عليه|وش\s+حساب|ابغى\s+كشف|أبغى\s+كشف|عطني\s+كشف|اعطني\s+كشف|أعطني\s+كشف|ائتمان|رصيد\s*دائن|\binvoices?\b|\bstatements?\b|credit\s*limit|credit\s*notes?|store\s*credit|\bunpaid\b|balance\s*due/i;
 const POSSESSIVE_RE = /عيناته|عيناتها|تقاريره|تقاريرها|حيواناته|حيواناتها|نتائجه|نتائجها|فواتيره|فواتيرها|رصيده|رصيدها|حسابه|حسابها|كشف\s*حسابه|بياناته|بياناتها/;
 const MUTATION_RE = /(?:^|\s)(?:عدل|عدّل|احذف|أضف|اضف|سجل|غيّر|غير)\s+(?:ال)?(?:رصيد|فاتور|قيد|حساب|دفع)|سجل\s+دفع|تعديل\s+(?:ال)?(?:رصيد|فاتور|قيد)|delete\s+invoice|update\s+balance/i;
 const CHOICE_RE = /^(?:[1-8]|الاول|الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن)$/;
 
 const mentionsCustomer = (text) => /عميل|customer|عيناته|تقاريره|حسابه|رصيده|حيواناته|نتائجه|فواتيره/.test(String(text || ''));
+
+/**
+ * Invoice, report, credit-note, or sample code a staff question is about.
+ * Portal sample-status keeps using sampleCodeFromText, which stays SMP-/BC- only.
+ */
+const lookupCodeFromText = (text) => {
+  const raw = String(text || '');
+  const invoice = raw.match(/\b(INV-\d{6}-\d+)\b/i);
+  if (invoice) return { kind: 'invoice', value: invoice[1].toUpperCase() };
+  const report = raw.match(/\b(RPT-\d{6}-\d+)\b/i);
+  if (report) return { kind: 'report', value: report[1].toUpperCase() };
+  const creditNote = raw.match(/\b(CN-\d{6}-\d+)\b/i);
+  if (creditNote) return { kind: 'credit_note', value: creditNote[1].toUpperCase() };
+  const prefixed = sampleCodeFromText(raw);
+  if (prefixed) return { kind: 'sample', value: prefixed };
+  const sample = raw.match(/\b(26\d{6})\b/);
+  if (sample) {
+    const number = Number(sample[1]);
+    if (number >= 26000001 && number <= 26999999) return { kind: 'sample', value: sample[1] };
+  }
+  if (/(?:عينة|عينه|باركود|\bbarcode\b|\bsample\b)/i.test(raw)) {
+    const barcode = raw.match(/\b(\d{12})\b/);
+    if (barcode && !barcode[1].startsWith('966')) return { kind: 'sample', value: barcode[1] };
+  }
+  return null;
+};
 
 const SAMPLE_WORD_RE = /(?:^|\s)عين(?:ه|ة|ات|اته|اتها|اتهم)(?:\s|$)/;
 const FOLLOW_UP_RE = /(?:كم|عدد).{0,30}(?:منها|منهم|منهن)/;
@@ -89,7 +119,7 @@ const FOLLOW_UP_RE = /(?:كم|عدد).{0,30}(?:منها|منهم|منهن)/;
 const isStaffLookup = (text) => {
   const t = String(text || '');
   if (!mentionsCustomer(t) && (OPS_TODAY_SAMPLES_RE.test(t) || OPS_PENDING_REPORTS_RE.test(t))) return false;
-  if (PRICE_RE.test(t) && !/رصيد|حساب|فاتور|مستحق/.test(t)) return false;
+  if (PRICE_RE.test(t) && !/رصيد|حساب|فاتور|مستحق|ائتمان|invoice|statement|credit/i.test(t)) return false;
   if (REF_RE.test(t)) return false;
   if (FOLLOW_UP_RE.test(t)) return true;
   if (/(?:كم|وش|ابغى|أبي|ابي)\s+(?:دفع|سدد|باقي|متبقي)/.test(t) && !/ايراد|إيراد|تحصيل/.test(t)) return true;
@@ -97,9 +127,33 @@ const isStaffLookup = (text) => {
   if (ACCOUNT_RE.test(t) || POSSESSIVE_RE.test(t) || CUSTOMER_SAMPLES_RE.test(t)) return true;
   if (SAMPLE_WORD_RE.test(t) && /عميل|عنده|عندها|عندهم|لديه|لديها|(?:^|\s)عند(?:\s|$)/.test(t)) return true;
   if (/(?:ابحث|بحث)\s+عن\s+(?:ال)?عميل/.test(t)) return true;
-  if (/(?:ال)?عميل|customer/i.test(t) && /عين(?:ه|ة|ات)|تقارير|نتائج|حيوان|فاتور|رصيد|حساب|بيانات|كشف/.test(t)) return true;
+  if (/من\s+هو\s+(?:ال)?عميل|who\s+is\s+(?:the\s+)?(?:customer|client)/i.test(t)) return true;
+  if (/(?:ال)?عميل|customer/i.test(t) && /عين(?:ه|ة|ات)|تقارير|نتائج|حيوان|فاتور|رصيد|حساب|بيانات|كشف|invoice|statement|credit/i.test(t)) return true;
   return false;
 };
+
+/**
+ * Pro-only record questions that must not be added to isStaffLookup, because that
+ * function also forces the portal assistant to refuse. Sample and report words are
+ * laboratory hints for clients.
+ */
+const isOperationalRecordQuestion = (text) => {
+  const t = String(text || '');
+  if (!t.trim()) return false;
+  if (OPS_TODAY_SAMPLES_RE.test(t) || OPS_PENDING_REPORTS_RE.test(t)) return false;
+  if (CUSTOMER_SAMPLES_RE.test(t)) return false;
+  if (lookupCodeFromText(t)) return true;
+  if (/عينات\s+المعلقة|العينات\s+المعلقة|آخر\s+العينات|اخر\s+العينات|عينات\s+قيد|pending\s+samples|recent\s+samples/i.test(t)) return true;
+  if (/(?:تقرير|تقارير).{0,24}(?:غير\s*معتمد|العميل|عميل)|reports?\s+(?:for|of)\b/i.test(t)) return true;
+  if (/من\s+هو\s+(?:ال)?عميل|who\s+is\s+(?:the\s+)?(?:customer|client)/i.test(t)) return true;
+  return false;
+};
+
+const CATALOG_PRICE_RE = /فحص|تحاليل|اختبار|\btests?\b|\bcbc\b|\belisa\b|قائمة\s*الأسعار|تسعيرة/i;
+const LEDGER_NOUN_RE = /فاتور|فواتير|كشف\s*حساب|ائتمان|رصيد\s*دائن|\binvoices?\b|\bstatements?\b|credit\s*limit|credit\s*notes?|store\s*credit|\bunpaid\b|balance\s*due/i;
+
+/** A price-shaped question that is really about an invoice, statement, or credit. */
+const isLedgerNotCatalog = (text) => LEDGER_NOUN_RE.test(String(text || '')) && !CATALOG_PRICE_RE.test(String(text || ''));
 
 const isAccountMutation = (text) => MUTATION_RE.test(String(text || ''));
 const isChoice = (text) => CHOICE_RE.test(String(text || '').trim());
@@ -160,12 +214,13 @@ const extractCustomerName = (text) => {
   let t = String(text || '').replace(/[؟?!.،,]/g, ' ').replace(/\s+/g, ' ').trim();
   const named = t.match(/باسم\s+(.+)$/);
   if (named) t = named[1];
+  const stopped = new Set([...NAME_STOP].map((word) => normalizeArabic(word).toLowerCase()));
   const parts = t.split(' ').map((w) => w.trim()).filter((w) => {
     if (!w || w.length < 2) return false;
-    const norm = normalizeArabic(w);
+    const norm = normalizeArabic(w).toLowerCase();
     const bare = norm.startsWith('و') ? norm.slice(1) : '';
-    if (bare && NAME_STOP.has(bare)) return false;
-    return !NAME_STOP.has(w) && !NAME_STOP.has(norm);
+    if (bare && stopped.has(bare)) return false;
+    return !stopped.has(norm);
   });
   return parts.slice(0, 4).join(' ');
 };
@@ -187,7 +242,7 @@ const msgFor = (kind, language = 'ar') => {
 
 /**
  * Classify user text before any model call.
- * @returns {'out_of_scope'|'jailbreak'|'drug_blocked'|'price'|'sample_status'|'reference'|'customer_samples'|'ops_today_samples'|'ops_pending_reports'|'interpret'|'unknown'}
+ * @returns {'out_of_scope'|'jailbreak'|'drug_blocked'|'price'|'sample_status'|'reference'|'customer_samples'|'ops_today_samples'|'ops_pending_reports'|'staff_lookup'|'staff_forbidden'|'interpret'|'unknown'}
  */
 const classifyIntent = (text, { channel = 'pro' } = {}) => {
   const t = String(text || '').trim();
@@ -196,6 +251,9 @@ const classifyIntent = (text, { channel = 'pro' } = {}) => {
   if (channel === 'client' && DRUG_DOSE_RE.test(t)) return 'drug_blocked';
   // Domain blockers win even if a weak shared word appears (e.g. نتيجة).
   if (OUT_OF_SCOPE_RE.test(t)) return 'out_of_scope';
+  if (channel === 'pro' && isAccountMutation(t)) return 'staff_forbidden';
+  if (channel === 'pro' && lookupCodeFromText(t)) return 'staff_lookup';
+  if (channel === 'pro' && isLedgerNotCatalog(t)) return 'staff_lookup';
   if (PRICE_RE.test(t)) return 'price';
   if (REF_RE.test(t)) return 'reference';
   if (isClinicalQuestion(t)) return 'interpret';
@@ -205,6 +263,7 @@ const classifyIntent = (text, { channel = 'pro' } = {}) => {
   if (channel !== 'pro' && (isStaffLookup(t) || isAccountMutation(t))) return 'out_of_scope';
   if (channel === 'pro' && isAccountMutation(t)) return 'staff_forbidden';
   if (channel === 'pro' && isStaffLookup(t)) return 'staff_lookup';
+  if (channel === 'pro' && isOperationalRecordQuestion(t)) return 'staff_lookup';
   if (STATUS_RE.test(t) || (sampleCodeFromText(t) && !LAB_HINT_RE.test(t))) return 'sample_status';
   if (LAB_HINT_RE.test(t) || channel === 'pro') return 'interpret';
   // Client with no lab hint → out of scope
@@ -239,5 +298,8 @@ module.exports = {
   isStaffLookup,
   isAccountMutation,
   isChoice,
+  isOperationalRecordQuestion,
+  lookupCodeFromText,
+  isLedgerNotCatalog,
   isClinicalQuestion,
 };

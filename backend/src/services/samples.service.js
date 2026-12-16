@@ -68,7 +68,10 @@ const queueStatusWhere = () => {
   return `s.lab_handover_at IS NOT NULL AND s.status IN ('pending', 'received', 'running')`;
 };
 
-const list = async ({ status, search, awaiting_validation, page, limit, reportable }) => {
+const list = async ({
+  status, search, awaiting_validation, page, limit, reportable,
+  customer_id, date_from, date_to, withStatusCounts,
+}) => {
   const { offset, page: p, limit: l } = paginate(page, limit);
   const params = [];
   let where = `WHERE ${notDeleted('s')}`;
@@ -120,6 +123,18 @@ const list = async ({ status, search, awaiting_validation, page, limit, reportab
       OR a.name_tag ILIKE $${params.length}
     )`;
   }
+  if (customer_id) {
+    params.push(customer_id);
+    where += ` AND s.customer_id = $${params.length}`;
+  }
+  if (date_from) {
+    params.push(date_from);
+    where += ` AND (s.created_at AT TIME ZONE 'Asia/Riyadh')::date >= $${params.length}::date`;
+  }
+  if (date_to) {
+    params.push(date_to);
+    where += ` AND (s.created_at AT TIME ZONE 'Asia/Riyadh')::date <= $${params.length}::date`;
+  }
 
   const countResult = await query(
     `SELECT COUNT(*) FROM samples s
@@ -129,6 +144,21 @@ const list = async ({ status, search, awaiting_validation, page, limit, reportab
     params
   );
   const total = parseInt(countResult.rows[0].count, 10);
+
+  let statusCounts = null;
+  if (withStatusCounts) {
+    const grouped = await query(
+      `SELECT s.status, COUNT(*)::int AS n
+       FROM samples s
+       LEFT JOIN customers c ON s.customer_id = c.id
+       LEFT JOIN animals a ON s.animal_id = a.id
+       ${where}
+       GROUP BY s.status
+       ORDER BY s.status`,
+      params
+    );
+    statusCounts = grouped.rows;
+  }
 
   params.push(l, offset);
   const result = await query(
@@ -162,7 +192,7 @@ const list = async ({ status, search, awaiting_validation, page, limit, reportab
     params
   );
 
-  return { data: result.rows, pagination: buildPagination(total, p, l) };
+  return { data: result.rows, pagination: buildPagination(total, p, l), statusCounts };
 };
 
 const getById = async (id) => {
