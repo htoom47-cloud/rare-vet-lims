@@ -4,12 +4,17 @@
  */
 const { query } = require('../../config/database');
 const { notDeleted } = require('../../utils/soft-delete-sql');
-const { getCustomerStatement } = require('../accounting.service');
+const {
+  getCustomerStatement,
+  getUnpaidInvoicesReport,
+  getCustomerBalances,
+} = require('../accounting.service');
 const { buildStatementView, methodLabel, riyadhDay } = require('./ai-statement-view');
 const {
   extractCustomerName,
   normalizeArabic,
   msgFor,
+  lookupCodeFromText,
 } = require('./ai-domain');
 
 const ASK_NAME_AR = 'اكتب اسم العميل مع السؤال. مثال: كم عدد عينات عبدالعزيز إبراهيم';
@@ -52,7 +57,7 @@ const canKind = (kind, userRole, userPermissions) => {
   if (kind === 'reports') return can(userRole, userPermissions, 'reports.view');
   if (kind === 'results') return can(userRole, userPermissions, 'results.view');
   if (kind === 'animals') return can(userRole, userPermissions, 'animals.view');
-  if (kind === 'balance' || kind === 'invoices' || kind === 'statement') {
+  if (kind === 'balance' || kind === 'invoices' || kind === 'statement' || kind === 'credit') {
     return can(userRole, userPermissions, 'billing.view');
   }
   return false;
@@ -61,13 +66,14 @@ const canKind = (kind, userRole, userPermissions) => {
 const detectKinds = (text) => {
   const kinds = [];
   const t = String(text || '');
-  if (/كشف\s*حساب/.test(t)) kinds.push('statement');
-  if (/رصيد|مستحق|كم\s+عليه/.test(t) && !kinds.includes('statement')) kinds.push('balance');
-  if (/فواتير|فاتور|مدفوع|مسدد|اشعار|إشعار|تسوي/.test(t)) kinds.push('invoices');
-  if (/تقارير/.test(t)) kinds.push('reports');
+  if (/كشف\s*حساب|\bstatements?\b/i.test(t)) kinds.push('statement');
+  if (/ائتمان|credit\s*limit|credit\s*notes?|store\s*credit|رصيد\s*دائن|محفظة/i.test(t)) kinds.push('credit');
+  if (/رصيد|مستحق|كم\s+عليه|balance\s*due/i.test(t) && !kinds.includes('statement')) kinds.push('balance');
+  if (/فواتير|فاتور|مدفوع|مسدد|اشعار|إشعار|تسوي|\binvoices?\b|\bunpaid\b/i.test(t)) kinds.push('invoices');
+  if (/تقارير|تقرير|\breports?\b/i.test(t)) kinds.push('reports');
   if (/حيوان/.test(t)) kinds.push('animals');
   if (/نتائج/.test(t)) kinds.push('results');
-  if (/عينات|عينه|عينة/.test(t)) kinds.push('samples');
+  if (/عينات|عينه|عينة|\bsamples?\b/i.test(t)) kinds.push('samples');
   if (!kinds.length) kinds.push('profile');
   return kinds;
 };
@@ -114,6 +120,11 @@ const reportFilter = (text) => {
 
 const phoneDigits = (text) => {
   const western = String(text || '').replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+  if (!/(جوال|هاتف|موبايل|mobile|phone)/i.test(western)) {
+    const mobiles = western.match(/(?:\+?966|0)?5\d{8}\b/g) || [];
+    const hit = mobiles.find((item) => !item.startsWith('26'));
+    return hit ? hit.replace(/\D/g, '').slice(-9) : '';
+  }
   const match = western.match(/\d{4,}/);
   return match ? match[0] : '';
 };
@@ -212,43 +223,31 @@ const customerById = async (id) => {
 };
 
 const sampleSummary = async (customerId, { period, status, ar }) => {
-  const params = [customerId, period?.from || null, period?.to || null, status];
-  const totals = await query(
-    `SELECT status, COUNT(*)::int AS n
-     FROM samples s
-     WHERE s.customer_id = $1 AND ${notDeleted('s')}
-       AND ($2::date IS NULL OR (s.created_at AT TIME ZONE 'Asia/Riyadh')::date >= $2::date)
-       AND ($3::date IS NULL OR (s.created_at AT TIME ZONE 'Asia/Riyadh')::date <= $3::date)
-       AND ($4::text IS NULL OR s.status::text = $4)
-     GROUP BY status
-     ORDER BY status`,
-    params
-  );
-  const recent = await query(
-    `SELECT s.id, s.sample_code, s.status, s.created_at
-     FROM samples s
-     WHERE s.customer_id = $1 AND ${notDeleted('s')}
-       AND ($2::date IS NULL OR (s.created_at AT TIME ZONE 'Asia/Riyadh')::date >= $2::date)
-       AND ($3::date IS NULL OR (s.created_at AT TIME ZONE 'Asia/Riyadh')::date <= $3::date)
-       AND ($4::text IS NULL OR s.status::text = $4)
-     ORDER BY s.created_at DESC
-     LIMIT 8`,
-    params
-  );
-  const count = totals.rows.reduce((sum, row) => sum + row.n, 0);
-  const breakdown = totals.rows.map((row) => `${ar ? (STATUS_AR[row.status] || row.status) : row.status} ${row.n}`).join(ar ? '، ' : ', ');
-  const lines = recent.rows.map((row) => {
+  const samplesService = require('../samples.service');
+  const listed = await samplesService.list({
+    customer_id: customerId,
+    status: status || undefined,
+    date_from: period?.from,
+    date_to: period?.to,
+    page: 1,
+    limit: 8,
+    withStatusCounts: !status,
+  });
+  const counts = listed.statusCounts || [];
+  const shown = listed.pagination.total;
+  const breakdown = counts.map((row) => `${ar ? (STATUS_AR[row.status] || row.status) : row.status} ${row.n}`).join(ar ? '، ' : ', ');
+  const lines = listed.data.map((row) => {
     const label = ar ? (STATUS_AR[row.status] || row.status) : row.status;
     return `- ${row.sample_code} ${riyadhDay(row.created_at)} ${label}`;
   });
   return {
-    count,
+    count: shown,
     text: [
-      `${ar ? 'إجمالي العينات' : 'Samples'}: ${count} ${ar ? 'عينة' : 'samples'}`,
+      `${ar ? 'إجمالي العينات' : 'Samples'}: ${shown} ${ar ? 'عينة' : 'samples'}`,
       breakdown ? `${ar ? 'حسب الحالة' : 'By status'}: ${breakdown}` : '',
       lines.length ? `${ar ? 'آخر العينات' : 'Latest samples'}:\n${lines.join('\n')}` : '',
     ].filter(Boolean).join('\n'),
-    links: recent.rows.map((row) => ({
+    links: listed.data.map((row) => ({
       type: 'sample',
       label: row.sample_code,
       href: `/samples?id=${row.id}`,
@@ -257,35 +256,33 @@ const sampleSummary = async (customerId, { period, status, ar }) => {
 };
 
 const reportSummary = async (customerId, { period, approval, ar }) => {
-  const rows = await query(
-    `SELECT r.id, r.report_number, r.created_at, r.is_final,
-            r.lab_specialist_approved_by, r.vet_approved_by, s.sample_code
-     FROM reports r
-     JOIN samples s ON s.id = r.sample_id
-     WHERE s.customer_id = $1 AND ${notDeleted('r')} AND ${notDeleted('s')}
-       AND ($2::date IS NULL OR (r.created_at AT TIME ZONE 'Asia/Riyadh')::date >= $2::date)
-       AND ($3::date IS NULL OR (r.created_at AT TIME ZONE 'Asia/Riyadh')::date <= $3::date)
-     ORDER BY r.created_at DESC`,
-    [customerId, period?.from || null, period?.to || null]
-  );
+  const reportsService = require('../reports.service');
+  const shared = {
+    customer_id: customerId,
+    date_from: period?.from,
+    date_to: period?.to,
+    activeSampleOnly: true,
+    page: 1,
+  };
+  const [approvedList, openList, linesList] = await Promise.all([
+    reportsService.list({ ...shared, approval: 'approved', limit: 1 }),
+    reportsService.list({ ...shared, approval: 'open', limit: 1 }),
+    reportsService.list({ ...shared, approval: approval || undefined, limit: 8 }),
+  ]);
+  const approvedCount = approvedList.pagination.total;
+  const openCount = openList.pagination.total;
   const approved = (row) => !!(row.lab_specialist_approved_by || row.vet_approved_by || row.is_final);
-  const filtered = rows.rows.filter((row) => {
-    if (approval === 'approved') return approved(row);
-    if (approval === 'open') return !approved(row);
-    return true;
-  });
-  const approvedCount = rows.rows.filter(approved).length;
-  const lines = filtered.slice(0, 8).map((row) => {
+  const lines = linesList.data.map((row) => {
     const mark = approved(row) ? (ar ? 'معتمد' : 'approved') : (ar ? 'غير معتمد' : 'not approved');
     return `- ${row.report_number || row.sample_code} ${riyadhDay(row.created_at)} ${mark}`;
   });
   return {
     text: [
       `${ar ? 'التقارير المعتمدة' : 'Approved reports'}: ${approvedCount}`,
-      `${ar ? 'التقارير غير المعتمدة' : 'Reports not approved'}: ${rows.rows.length - approvedCount}`,
+      `${ar ? 'التقارير غير المعتمدة' : 'Reports not approved'}: ${openCount}`,
       lines.length ? lines.join('\n') : '',
     ].filter(Boolean).join('\n'),
-    links: filtered.slice(0, 8).map((row) => ({
+    links: linesList.data.map((row) => ({
       type: 'report',
       label: row.report_number || row.sample_code,
       href: `/reports/${row.id}/view`,
@@ -346,7 +343,7 @@ const resultSummary = async (customerId, ar) => {
   };
 };
 
-const moneySections = async (customer, kinds, { period, ar }) => {
+const moneySections = async (customer, kinds, { period, ar, text }) => {
   const statement = await getCustomerStatement(customer.id);
   const view = buildStatementView(statement, period);
   const summary = view.summary;
@@ -354,7 +351,7 @@ const moneySections = async (customer, kinds, { period, ar }) => {
   const methods = view.methods
     .map((row) => `${methodLabel(row.method, ar)} ${sar(row.amount)} (${row.count})`)
     .join(ar ? '، ' : ', ');
-  if (kinds.includes('balance') || kinds.includes('statement') || kinds.includes('invoices') || kinds.includes('profile')) {
+  if (kinds.includes('balance') || kinds.includes('statement') || kinds.includes('invoices') || kinds.includes('profile') || kinds.includes('credit')) {
     blocks.push([
       `${ar ? 'الرصيد الدائن' : 'Store credit'}: ${sar(summary.store_credit_balance)}`,
       `${ar ? 'المستحق' : 'Balance due'}: ${sar(summary.balance_due)}`,
@@ -366,6 +363,27 @@ const moneySections = async (customer, kinds, { period, ar }) => {
       methods ? `${ar ? 'طرق الدفع' : 'Payment methods'}: ${methods}` : '',
     ].filter(Boolean).join('\n'));
   }
+  if (kinds.includes('credit')) {
+    const limitLine = `${ar ? 'حد الائتمان' : 'Credit limit'}: ${sar(summary.credit_limit)}`;
+    blocks[0] = blocks[0] ? `${limitLine}\n${blocks[0]}` : limitLine;
+    const wanted = lookupCodeFromText(text);
+    let noteRows = statement.credit_notes || [];
+    if (wanted?.kind === 'credit_note') {
+      const hit = noteRows.filter((note) => String(note.credit_note_number || '').toUpperCase() === wanted.value);
+      noteRows = hit;
+      if (!hit.length) {
+        blocks.push(ar
+          ? `الإشعار ${wanted.value} غير موجود في كشف هذا العميل.`
+          : `Credit note ${wanted.value} is not on this customer's statement.`);
+      }
+    }
+    const notes = noteRows.slice(0, 5).map((note) => (
+      `- ${note.credit_note_number || note.invoice_number || '—'} ${sar(note.total)}`
+    ));
+    if (notes.length) {
+      blocks.push(`${ar ? 'إشعارات دائنة' : 'Credit notes'}:\n${notes.join('\n')}`);
+    }
+  }
   return { statement, view, text: blocks.join('\n') };
 };
 
@@ -373,7 +391,7 @@ const buildAnswer = async (customer, kinds, text, { language, userRole, userPerm
   const ar = String(language).startsWith('ar');
   const asked = [...kinds];
   if (asked.includes('profile')) {
-    for (const extra of ['samples', 'reports', 'animals', 'balance']) {
+    for (const extra of ['samples', 'reports', 'animals', 'balance', 'credit']) {
       if (!asked.includes(extra) && canKind(extra, userRole, userPermissions)) asked.push(extra);
     }
   }
@@ -401,9 +419,10 @@ const buildAnswer = async (customer, kinds, text, { language, userRole, userPerm
   }
   let statementView = null;
 
-  const wantsMoney = allowed.some((kind) => kind === 'balance' || kind === 'invoices' || kind === 'statement' || kind === 'profile');
-  if (wantsMoney && canKind('balance', userRole, userPermissions) && allowed.some((kind) => ['balance', 'invoices', 'statement', 'profile'].includes(kind))) {
-    const money = await moneySections(customer, allowed, { period, ar });
+  const moneyKinds = ['balance', 'invoices', 'statement', 'profile', 'credit'];
+  const wantsMoney = allowed.some((kind) => moneyKinds.includes(kind));
+  if (wantsMoney && canKind('balance', userRole, userPermissions) && allowed.some((kind) => moneyKinds.includes(kind))) {
+    const money = await moneySections(customer, allowed, { period, ar, text });
     statementView = money.view;
     lines.push(money.text);
   }
@@ -470,7 +489,7 @@ const choiceList = (rows, kinds, ar) => {
     via: 'db',
     content: [
       ar
-        ? `يوجد أكثر من عميل. اختر الرقم لعرض عينة العميل الصحيح.`
+        ? `يوجد أكثر من عميل. اختر الرقم لعرض بيانات العميل الصحيح.`
         : 'More than one customer matches. Choose the number of the right customer.',
       ...lines,
     ].join('\n'),
@@ -479,6 +498,319 @@ const choiceList = (rows, kinds, ar) => {
       lookup: true,
       choices: { kinds, items },
     },
+  };
+};
+
+const deniedAnswer = (language) => ({
+  handled: true,
+  via: 'db',
+  content: msgFor('insufficient', language),
+  sources: [],
+  structured: { lookup: true },
+});
+
+const INVOICE_STATUS_AR = {
+  draft: 'مسودة',
+  issued: 'صادرة',
+  partial: 'جزئية',
+  paid: 'مسددة',
+  partial_refunded: 'مستردة جزئياً',
+  refunded: 'مستردة',
+  cancelled: 'ملغاة',
+};
+
+const answerSampleByCode = async ({
+  text,
+  code = null,
+  language = 'ar',
+  userPermissions = [],
+  userRole = null,
+}) => {
+  const ar = String(language).startsWith('ar');
+  const sampleCode = code || (lookupCodeFromText(text)?.kind === 'sample' ? lookupCodeFromText(text).value : null);
+  if (!canKind('samples', userRole, userPermissions)) return deniedAnswer(language);
+  if (!sampleCode) {
+    return {
+      handled: true,
+      via: 'db',
+      content: ar
+        ? 'اكتب رقم العينة أو الباركود. مثال: حالة العينة 26001234'
+        : 'Include the sample number or barcode. Example: status of sample 26001234',
+      sources: [],
+      structured: { lookup: true },
+    };
+  }
+  const samplesService = require('../samples.service');
+  let row;
+  try {
+    row = await samplesService.getByBarcode(sampleCode);
+  } catch (err) {
+    if (err.statusCode === 404 || err.code === 'NOT_FOUND') {
+      return {
+        handled: true,
+        via: 'db',
+        content: ar
+          ? `لا توجد عينة بالرقم ${sampleCode} في سجل المختبر.`
+          : `No sample ${sampleCode} is in the lab records.`,
+        sources: [{ type: 'lims_samples', title: 'samples.getByBarcode' }],
+        structured: { lookup: true },
+      };
+    }
+    throw err;
+  }
+  const status = ar ? (STATUS_AR[row.status] || row.status) : row.status;
+  const lines = [
+    `${ar ? 'العينة' : 'Sample'} ${row.sample_code}`,
+    `${ar ? 'الحالة' : 'Status'}: ${status}`,
+  ];
+  if (row.customer_name) lines.push(`${ar ? 'العميل' : 'Customer'}: ${row.customer_name}`);
+  const animal = [row.animal_code, row.animal_name].filter(Boolean).join(' ');
+  if (animal) lines.push(`${ar ? 'الحيوان' : 'Animal'}: ${animal}`);
+  lines.push(row.invoice_number
+    ? `${ar ? 'الفاتورة' : 'Invoice'}: ${row.invoice_number}${row.invoice_status ? ` (${ar ? (INVOICE_STATUS_AR[row.invoice_status] || row.invoice_status) : row.invoice_status})` : ''}`
+    : `${ar ? 'الفاتورة' : 'Invoice'}: ${ar ? 'لا توجد' : 'none'}`);
+  const testCount = Array.isArray(row.tests) ? row.tests.length : row.test_count;
+  if (testCount != null) lines.push(`${ar ? 'الفحوصات' : 'Tests'}: ${testCount}`);
+  const links = [{ type: 'sample', label: row.sample_code, href: `/samples?id=${row.id}` }];
+  if (can(userRole, userPermissions, 'customers.view') && row.customer_id) {
+    links.push({ type: 'customer', label: ar ? 'حساب العميل' : 'Customer account', href: `/customers?id=${row.customer_id}` });
+  }
+  return {
+    handled: true,
+    via: 'db',
+    content: lines.join('\n'),
+    sources: [{ type: 'lims_samples', title: 'samples.getByBarcode' }],
+    structured: { lookup: true, links },
+    rememberCustomerId: row.customer_id || null,
+  };
+};
+
+const answerInvoiceByCode = async ({ code, language, userRole, userPermissions }) => {
+  const ar = String(language).startsWith('ar');
+  if (!canKind('invoices', userRole, userPermissions)) return deniedAnswer(language);
+  const billing = require('../billing.service');
+  const listed = await billing.listInvoices({ search: code, page: 1, limit: 5 });
+  const rows = listed.data.filter((row) => String(row.invoice_number || '').toUpperCase() === code).slice(0, 5);
+  if (!rows.length) {
+    return {
+      handled: true,
+      via: 'db',
+      content: ar ? `لا توجد فاتورة بالرقم ${code}.` : `No invoice ${code} is on file.`,
+      sources: [{ type: 'lims_invoices', title: 'billing.listInvoices' }],
+      structured: { lookup: true },
+    };
+  }
+  const lines = rows.map((row) => {
+    const status = ar ? (INVOICE_STATUS_AR[row.status] || row.status) : row.status;
+    const name = row.customer_name_ar || row.customer_name || '';
+    return [
+      `${row.invoice_number} — ${name}`,
+      `${ar ? 'الحالة' : 'Status'}: ${status}`,
+      `${ar ? 'الإجمالي' : 'Total'}: ${sar(row.total)}`,
+      `${ar ? 'المتبقي' : 'Balance due'}: ${sar(row.balance_due)}`,
+      `${ar ? 'إشعارات دائنة' : 'Credit notes'}: ${sar(row.credit_notes_total)}`,
+    ].join('\n');
+  });
+  return {
+    handled: true,
+    via: 'db',
+    content: lines.join('\n\n'),
+    sources: [{ type: 'lims_invoices', title: 'billing.listInvoices' }],
+    structured: {
+      lookup: true,
+      links: rows[0]?.customer_id && can(userRole, userPermissions, 'customers.view')
+        ? [{ type: 'customer', label: ar ? 'حساب العميل' : 'Customer account', href: `/customers?id=${rows[0].customer_id}` }]
+        : [],
+    },
+    rememberCustomerId: rows.length === 1 ? rows[0].customer_id : null,
+  };
+};
+
+const answerReportByCode = async ({ code, language, userRole, userPermissions }) => {
+  const ar = String(language).startsWith('ar');
+  if (!canKind('reports', userRole, userPermissions)) return deniedAnswer(language);
+  const reportsService = require('../reports.service');
+  const listed = await reportsService.list({ search: code, page: 1, limit: 5, activeSampleOnly: true });
+  const rows = listed.data.filter((row) => String(row.report_number || '').toUpperCase() === code).slice(0, 5);
+  if (!rows.length) {
+    return {
+      handled: true,
+      via: 'db',
+      content: ar ? `لا يوجد تقرير بالرقم ${code}.` : `No report ${code} is on file.`,
+      sources: [{ type: 'lims_reports', title: 'reports.list' }],
+      structured: { lookup: true },
+    };
+  }
+  const approved = (row) => !!(row.lab_specialist_approved_by || row.vet_approved_by || row.is_final);
+  const lines = rows.map((row) => {
+    const mark = approved(row) ? (ar ? 'معتمد' : 'approved') : (ar ? 'غير معتمد' : 'not approved');
+    return `- ${row.report_number || '—'} ${row.sample_code || ''} ${row.customer_name || ''} ${riyadhDay(row.created_at)} ${mark}`.replace(/\s+/g, ' ').trim();
+  });
+  return {
+    handled: true,
+    via: 'db',
+    content: `${ar ? 'تقارير من سجل المختبر' : 'Reports from the lab record'}:\n${lines.join('\n')}`,
+    sources: [{ type: 'lims_reports', title: 'reports.list' }],
+    structured: {
+      lookup: true,
+      links: rows.map((row) => ({
+        type: 'report',
+        label: row.report_number || row.sample_code,
+        href: `/reports/${row.id}/view`,
+      })),
+    },
+  };
+};
+
+const answerByDocumentCode = async ({ code, language, userRole, userPermissions }) => {
+  if (!code) return null;
+  if (code.kind === 'sample') {
+    return answerSampleByCode({ code: code.value, language, userRole, userPermissions });
+  }
+  if (code.kind === 'invoice') {
+    return answerInvoiceByCode({ code: code.value, language, userRole, userPermissions });
+  }
+  if (code.kind === 'report') {
+    return answerReportByCode({ code: code.value, language, userRole, userPermissions });
+  }
+  return null;
+};
+
+const labWideKind = (text, kinds) => {
+  const t = String(text || '');
+  if (kinds.includes('invoices') && /غير\s*مدفوع|\bunpaid\b/i.test(t)) return 'unpaid';
+  if (kinds.includes('invoices') && parsePeriod(t) && !/عميل|customer/i.test(t)) return 'invoices';
+  if (kinds.includes('samples') && /المعلقة|معلقة|قيد\s*التشغيل|آخر\s*العينات|اخر\s*العينات|pending\s+samples|recent\s+samples/i.test(t)) return 'samples';
+  if (kinds.includes('reports') && reportFilter(t) && !/عميل|customer/i.test(t)) return 'reports';
+  if (kinds.includes('credit') && /إجمالي|كل\s+العملاء|all\s+customers/i.test(t)) return 'credit';
+  return null;
+};
+
+const answerLabWide = async ({ text, kinds, language, userRole, userPermissions }) => {
+  const mode = labWideKind(text, kinds);
+  if (!mode) return null;
+  const ar = String(language).startsWith('ar');
+  if (mode === 'unpaid' || mode === 'invoices') {
+    if (!canKind('invoices', userRole, userPermissions)) return deniedAnswer(language);
+    if (mode === 'unpaid') {
+      const rows = await getUnpaidInvoicesReport();
+      const totalDue = rows.reduce((sum, row) => sum + Number(row.balance_due || 0), 0);
+      const lines = rows.slice(0, 5).map((row) => (
+        `- ${row.invoice_number} ${row.customer_name || ''} ${sar(row.balance_due)}`
+      ));
+      return {
+        handled: true,
+        via: 'db',
+        content: [
+          `${ar ? 'فواتير غير مدفوعة من النظام' : 'Unpaid invoices from the ledger'}: ${rows.length}`,
+          `${ar ? 'إجمالي المتبقي' : 'Balance due'}: ${sar(totalDue)}`,
+          lines.join('\n'),
+        ].filter(Boolean).join('\n'),
+        sources: [{ type: 'lims_invoices', title: 'accounting.getUnpaidInvoicesReport' }],
+        structured: { lookup: true },
+      };
+    }
+    const period = parsePeriod(text);
+    const billing = require('../billing.service');
+    const listed = await billing.listInvoices({
+      date_from: period?.from,
+      date_to: period?.to,
+      page: 1,
+      limit: 5,
+    });
+    const lines = listed.data.map((row) => (
+      `- ${row.invoice_number} ${row.customer_name || ''} ${sar(row.total)} ${ar ? 'متبقي' : 'due'} ${sar(row.balance_due)}`
+    ));
+    return {
+      handled: true,
+      via: 'db',
+      content: [
+        `${ar ? 'فواتير من النظام' : 'Invoices from the ledger'}: ${listed.pagination.total}${period?.label ? ` (${period.label})` : ''}`,
+        lines.join('\n'),
+      ].filter(Boolean).join('\n'),
+      sources: [{ type: 'lims_invoices', title: 'billing.listInvoices' }],
+      structured: { lookup: true },
+    };
+  }
+  if (mode === 'samples') {
+    if (!canKind('samples', userRole, userPermissions)) return deniedAnswer(language);
+    const status = /آخر\s*العينات|اخر\s*العينات|recent\s+samples/i.test(text) ? null : parseStatus(text);
+    const samplesService = require('../samples.service');
+    const listed = await samplesService.list({
+      status: status || undefined,
+      page: 1,
+      limit: 8,
+    });
+    const lines = listed.data.map((row) => {
+      const label = ar ? (STATUS_AR[row.status] || row.status) : row.status;
+      return `- ${row.sample_code} ${row.customer_name || ''} ${riyadhDay(row.created_at)} ${label}`;
+    });
+    return {
+      handled: true,
+      via: 'db',
+      content: [
+        `${ar ? 'عينات من سجل المختبر' : 'Samples from the lab record'}: ${listed.pagination.total}`,
+        lines.join('\n'),
+      ].filter(Boolean).join('\n'),
+      sources: [{ type: 'lims_samples', title: 'samples.list' }],
+      structured: {
+        lookup: true,
+        links: listed.data.map((row) => ({
+          type: 'sample',
+          label: row.sample_code,
+          href: `/samples?id=${row.id}`,
+        })),
+      },
+    };
+  }
+  if (mode === 'reports') {
+    if (!canKind('reports', userRole, userPermissions)) return deniedAnswer(language);
+    const reportsService = require('../reports.service');
+    const approval = reportFilter(text);
+    const listed = await reportsService.list({
+      approval: approval || undefined,
+      activeSampleOnly: true,
+      page: 1,
+      limit: 8,
+    });
+    const lines = listed.data.map((row) => (
+      `- ${row.report_number || row.sample_code} ${row.customer_name || ''} ${riyadhDay(row.created_at)}`
+    ));
+    return {
+      handled: true,
+      via: 'db',
+      content: [
+        `${ar ? 'تقارير من سجل المختبر' : 'Reports from the lab record'}: ${listed.pagination.total}`,
+        lines.join('\n'),
+      ].filter(Boolean).join('\n'),
+      sources: [{ type: 'lims_reports', title: 'reports.list' }],
+      structured: {
+        lookup: true,
+        links: listed.data.map((row) => ({
+          type: 'report',
+          label: row.report_number || row.sample_code,
+          href: `/reports/${row.id}/view`,
+        })),
+      },
+    };
+  }
+  if (!canKind('credit', userRole, userPermissions)) return deniedAnswer(language);
+  const balances = await getCustomerBalances();
+  const totals = balances.totals || {};
+  const lines = (balances.customers || []).slice(0, 5).map((row) => (
+    `- ${row.full_name_ar || row.full_name}: ${ar ? 'محفظة' : 'wallet'} ${sar(row.store_credit_balance)} / ${ar ? 'مستحق' : 'due'} ${sar(row.account_balance)}`
+  ));
+  return {
+    handled: true,
+    via: 'db',
+    content: [
+      `${ar ? 'عملاء عليهم رصيد أو لهم محفظة' : 'Customers with a balance or wallet'}: ${ar ? 'محفظة' : 'wallet'} ${totals.customers_with_credit || 0}، ${ar ? 'مستحق' : 'due'} ${totals.customers_with_ar || 0}`,
+      `${ar ? 'إجمالي المحفظة' : 'Wallet total'}: ${sar(totals.store_credit_balance)}`,
+      `${ar ? 'إجمالي المستحق' : 'Amount due'}: ${sar(totals.account_balance)}`,
+      lines.join('\n'),
+    ].filter(Boolean).join('\n'),
+    sources: [{ type: 'lims_credit', title: 'accounting.getCustomerBalances' }],
+    structured: { lookup: true },
   };
 };
 
@@ -525,6 +857,21 @@ const answerStaffLookup = async ({
   const kinds = detectKinds(text);
   const name = cleanedName(text);
   const phone = phoneDigits(text);
+  const code = intent === 'customer_samples' ? null : lookupCodeFromText(text);
+  if (code && code.kind !== 'credit_note') {
+    return answerByDocumentCode({ code, language, userRole, userPermissions });
+  }
+  if (code && code.kind === 'credit_note' && !name && !phone && !memory.customerId) {
+    return {
+      handled: true,
+      via: 'db',
+      content: ar
+        ? `اكتب اسم العميل مع رقم الإشعار ${code.value}.`
+        : `Include the customer name with credit note ${code.value}.`,
+      sources: [{ type: 'lims_credit', title: 'accounting.getCustomerStatement' }],
+      structured: { lookup: true },
+    };
+  }
   if (!name && !phone && memory.customerId) {
     const customer = await customerById(memory.customerId);
     if (customer) return buildAnswer(customer, kinds, text, { language, userRole, userPermissions });
@@ -540,6 +887,8 @@ const answerStaffLookup = async ({
         structured: { lookup: true },
       };
     }
+    const broad = await answerLabWide({ text, kinds, language, userRole, userPermissions });
+    if (broad) return broad;
     return {
       handled: true,
       via: 'db',
@@ -575,5 +924,6 @@ const answerStaffLookup = async ({
 
 module.exports = {
   answerStaffLookup,
+  answerSampleByCode,
   buildStatementView,
 };

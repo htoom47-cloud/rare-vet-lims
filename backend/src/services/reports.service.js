@@ -114,7 +114,9 @@ const REPORT_SELECT = `
   LEFT JOIN users vet_u ON r.vet_approved_by = vet_u.id
 `;
 
-const list = async ({ page, limit, search }) => {
+const list = async ({
+  page, limit, search, customer_id, date_from, date_to, approval, activeSampleOnly,
+}) => {
   const { offset, page: p, limit: l } = paginate(page, limit);
   const params = [];
   const filters = [notDeleted('r')];
@@ -139,6 +141,24 @@ const list = async ({ page, limit, search }) => {
     }
     filters.push(`(${searchParts.join(' OR ')})`);
   }
+  if (customer_id) {
+    params.push(customer_id);
+    filters.push(`s.customer_id = $${params.length}`);
+  }
+  if (date_from) {
+    params.push(date_from);
+    filters.push(`(r.created_at AT TIME ZONE 'Asia/Riyadh')::date >= $${params.length}::date`);
+  }
+  if (date_to) {
+    params.push(date_to);
+    filters.push(`(r.created_at AT TIME ZONE 'Asia/Riyadh')::date <= $${params.length}::date`);
+  }
+  if (approval === 'approved') {
+    filters.push('(r.lab_specialist_approved_by IS NOT NULL OR r.vet_approved_by IS NOT NULL OR r.is_final IS TRUE)');
+  } else if (approval === 'open') {
+    filters.push('r.lab_specialist_approved_by IS NULL AND r.vet_approved_by IS NULL AND r.is_final IS NOT TRUE');
+  }
+  if (activeSampleOnly) filters.push(notDeleted('s'));
 
   const where = filters.join(' AND ');
   const countResult = await query(

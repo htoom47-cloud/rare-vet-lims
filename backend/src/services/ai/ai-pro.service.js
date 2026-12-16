@@ -11,7 +11,7 @@ const { buildSampleContext } = require('./ai-sample-context.service');
 const { searchKnowledge, formatSources } = require('./ai-rag.service');
 const { logAiAudit } = require('./ai-audit.service');
 const { tryDirectAnswer } = require('./ai-intent-router.service');
-const { msgFor, isStaffLookup, isAccountMutation, isChoice } = require('./ai-domain');
+const { msgFor, isStaffLookup, isAccountMutation, isChoice, isOperationalRecordQuestion } = require('./ai-domain');
 
 const requireProEnabled = async () => {
   if (!env.features.rarevetAiPro) {
@@ -39,7 +39,7 @@ const structuredPayload = (sources, structured) => {
 const historyForModel = (rows) => rows.map((row) => {
   const hide = row.role === 'assistant'
     ? !!row.structured_json?.lookup
-    : (isStaffLookup(row.content) || isAccountMutation(row.content) || isChoice(row.content));
+    : (isStaffLookup(row.content) || isAccountMutation(row.content) || isChoice(row.content) || isOperationalRecordQuestion(row.content));
   if (hide) return `${row.role}: [answered from the laboratory database]`;
   return `${row.role}: ${String(row.content).slice(0, 1500)}`;
 }).join('\n');
@@ -425,6 +425,16 @@ const chatStream = async function* (conversationId, userId, message, { language 
       content: direct.content,
       sources: direct.sources || [],
       structured: direct.structured || null,
+    });
+    await logUsage({
+      channel: 'pro', userId, conversationId,
+      action: `chat_direct_${direct.via || 'db'}`,
+      model: 'none', promptTokens: 0, completionTokens: 0,
+    });
+    await logAiAudit({
+      channel: 'pro', actorUserId: userId, action: 'chat_direct',
+      entityType: 'ai_conversation', entityId: conversationId,
+      meta: { intent: direct.intent, via: direct.via }, req,
     });
     yield { type: 'delta', text: direct.content };
     yield {
