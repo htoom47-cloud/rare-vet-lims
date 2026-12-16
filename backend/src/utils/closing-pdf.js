@@ -31,6 +31,7 @@ const generateClosingPDF = async (summary, closingNumber, outputDir) => {
       ['Card / Network', 'شبكة', summary.by_method?.card || 0],
       ['Bank Transfer', 'تحويل بنكي', summary.by_method?.bank_transfer || 0],
       ['Credit / On Account', 'آجل', summary.by_method?.credit || 0],
+      ['Customer credit applied', 'رصيد عميل مُستخدم', summary.store_credit_applied_total ?? summary.by_method?.store_credit ?? 0],
       ['VAT 15%', 'ضريبة القيمة المضافة', summary.tax_total],
       ['Discounts', 'الخصومات', summary.discount_total],
       ['Refunds', 'الاستردادات', summary.refunds_total || 0],
