@@ -13,7 +13,7 @@ import Modal from '../components/ui/Modal';
 import { printInvoiceToEpson, EPSON_PRINT_ERROR } from '../utils/epsonPrint';
 import { labDay } from '../utils/accountingTime';
 import { invoiceDisplayStatus, invoiceNeedsPayment } from '../utils/invoiceDisplay';
-import { storedInvoiceAmounts } from '../../../backend/src/utils/invoice-list-amounts';
+import { storedInvoiceAmounts } from '../utils/invoiceListAmounts';
 import CreditNotePanel from '../components/billing/CreditNotePanel';
 
 const fmt = (n) => `SAR ${parseFloat(n || 0).toFixed(2)}`;

@@ -186,5 +186,49 @@ check('screens read the display helpers and do not recalculate VAT', () => {
   assert.ok(!/submitInvoiceZatca|submitAllInvoicesZatca/.test(zatca));
 });
 
-console.log(`\n=== Accounting display result: ${passed} passed, ${failed} failed ===\n`);
-process.exit(failed ? 1 : 0);
+const finish = () => {
+  console.log(`\n=== Accounting display result: ${passed} passed, ${failed} failed ===\n`);
+  process.exit(failed ? 1 : 0);
+};
+
+(async () => {
+  const uiAmounts = await import('../../../frontend/src/utils/invoiceListAmounts.js');
+  const uiZatca = await import('../../../frontend/src/utils/zatcaStatusView.js');
+  const samples = [
+    {
+      subtotal: 100, discount_amount: 0, package_discount_amount: 0, field_visit_discount_amount: 0, tax_amount: 15, total: 115,
+    },
+    {
+      subtotal: 200, discount_amount: 20, package_discount_amount: 10, field_visit_discount_amount: 5, tax_amount: 24.75, total: 189.75,
+    },
+    {
+      subtotal: 33.33, discount_amount: 0.01, tax_amount: 4.99, total: 38.3,
+    },
+  ];
+  const zatcaSamples = [
+    { environment: 'simulation', status: 'sandbox_linked', send_live_invoices: false, production_status: 'issued' },
+    {
+      environment: 'core',
+      last_live_submit: { invoice_number: 'INV-2', status: 'error', reason: 'report_failed', at: '2026-12-16T11:00:00.000Z' },
+    },
+    {
+      environment: 'core',
+      send_live_invoices: true,
+      last_live_submit: { invoice_number: 'INV-9', status: 'reported', reason: 'REPORTED', at: '2026-12-16T12:00:00.000Z' },
+    },
+  ];
+  check('frontend invoice figures match the backend helper', () => {
+    for (const sample of samples) {
+      assert.deepStrictEqual(uiAmounts.storedInvoiceAmounts(sample), storedInvoiceAmounts(sample));
+    }
+  });
+  check('frontend Fatoora view matches the backend helper', () => {
+    for (const sample of zatcaSamples) {
+      assert.deepStrictEqual(uiZatca.describeZatcaLink(sample), describeZatcaLink(sample));
+    }
+  });
+  finish();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

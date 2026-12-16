@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { billingAPI } from '../../services/api';
-import { describeZatcaLink } from '../../../../backend/src/utils/zatca-status-view';
+import { describeZatcaLink } from '../../utils/zatcaStatusView';
 
 const empty = () => ({
   environment: 'sandbox',

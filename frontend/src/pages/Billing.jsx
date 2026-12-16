@@ -6,7 +6,7 @@ import { Plus, CreditCard, Download, Printer, BarChart3, Receipt, MapPin, Packag
 import CreditNotePanel from '../components/billing/CreditNotePanel';
 import toast from 'react-hot-toast';
 import DataTable from '../components/ui/DataTable';
-import { storedInvoiceAmounts } from '../../../backend/src/utils/invoice-list-amounts';
+import { storedInvoiceAmounts } from '../utils/invoiceListAmounts';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
 import CustomerSearch from '../components/customers/CustomerSearch';
