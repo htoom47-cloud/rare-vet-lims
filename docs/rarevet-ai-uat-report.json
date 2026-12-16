@@ -1,0 +1,116 @@
+{
+  "generatedAt": "2026-12-16T16:54:01.473Z",
+  "summary": {
+    "pass": 17,
+    "fail": 0,
+    "blocked": 0,
+    "info": 4
+  },
+  "results": [
+    {
+      "id": "A1_wiring",
+      "status": "PASS",
+      "detail": "verify-rarevet-ai.js passed"
+    },
+    {
+      "id": "B1_cost",
+      "status": "PASS",
+      "detail": "free-tier estimateCostUsd is 0; no customer billing"
+    },
+    {
+      "id": "C1_pii_source",
+      "status": "PASS",
+      "detail": "sample context source omits customer name/mobile; includes units/flags"
+    },
+    {
+      "id": "D1_isolation_source",
+      "status": "PASS",
+      "detail": "Pro/Client channel split + ownership + no write mutations"
+    },
+    {
+      "id": "E1_errors_source",
+      "status": "PASS",
+      "detail": "missing key / timeout / provider / bad JSON handled"
+    },
+    {
+      "id": "F1_memory_bounds",
+      "status": "PASS",
+      "detail": "message/content truncation present; no sync file slurp in AI services"
+    },
+    {
+      "id": "G1_i18n",
+      "status": "PASS",
+      "detail": "Pro/Client prompts + staff/portal i18n keys present"
+    },
+    {
+      "id": "H1_design_tokens",
+      "status": "PASS",
+      "detail": "AI panels use existing primary/btn classes (beige-brown-gold system)"
+    },
+    {
+      "id": "H1b_css_scan",
+      "status": "INFO",
+      "detail": "primary token found in CSS/config scan"
+    },
+    {
+      "id": "I1_flags_default",
+      "status": "PASS",
+      "detail": "flags require explicit true; current process flags off"
+    },
+    {
+      "id": "J0_db_connect",
+      "status": "PASS",
+      "detail": "connected rare_vet_lims@localhost"
+    },
+    {
+      "id": "J0b_migrate",
+      "status": "PASS",
+      "detail": "migrate() applied (idempotent patches incl. ai_*)"
+    },
+    {
+      "id": "J1_ai_tables",
+      "status": "PASS",
+      "detail": "ai_analysis_reports, ai_audit_logs, ai_conversations, ai_feedback, ai_knowledge_base, ai_messages, ai_settings, ai_usage_logs"
+    },
+    {
+      "id": "J2_settings_row",
+      "status": "PASS",
+      "detail": "db pro=false client=false"
+    },
+    {
+      "id": "J3_sample_context",
+      "status": "PASS",
+      "detail": "SMP-P14-1783425825934: panels=1 values=2 withUnit=2 withRef=1 withFlag=1"
+    },
+    {
+      "id": "J4_unapproved",
+      "status": "INFO",
+      "detail": "no unapproved report found to probe (OK if lab is fully approved)"
+    },
+    {
+      "id": "J5_cross_customer",
+      "status": "PASS",
+      "detail": "stranger customer denied (404/forbidden)"
+    },
+    {
+      "id": "J6_flag_gate",
+      "status": "PASS",
+      "detail": "Pro disabled when env flag false"
+    },
+    {
+      "id": "K1_no_paid_openai",
+      "status": "PASS",
+      "detail": "OpenAI live path removed; Groq free tier is the only model provider"
+    },
+    {
+      "id": "L1_render_memory",
+      "status": "INFO",
+      "detail": "No production deploy in this UAT. Code review: AI is external API only, truncates payloads, store:false, no local models. Re-check RSS after enabling on Render Starter."
+    },
+    {
+      "id": "L2_no_publish",
+      "status": "INFO",
+      "detail": "UAT complete — no push / no Production enable"
+    }
+  ]
+}

@@ -67,6 +67,8 @@ const getPortalFeatures = async (customerIds, { customerId } = {}) => {
     breederDashboard: herdOwner || herdShared,
     herdOwner,
     herdShared,
+    /** Portal RareVet AI Client — env flag only; routes still require settings.client_enabled */
+    rarevetAiClient: !!env.features?.rarevetAiClient,
   };
 };
 

@@ -6,6 +6,7 @@ const { portalOtpRequestSchema, portalOtpVerifySchema } = require('../validators
 const { authenticateCustomer } = require('../middleware/customerAuth');
 const entitlements = require('../services/entitlements.service');
 const breederRoutes = require('./portal-breeder.routes');
+const portalAiRoutes = require('./portal-ai.routes');
 
 const router = express.Router();
 
@@ -30,6 +31,7 @@ router.post('/auth/verify-otp', otpLimiter, validate(portalOtpVerifySchema), asy
 });
 
 router.use(authenticateCustomer);
+router.use('/ai', portalAiRoutes);
 
 router.get('/me', async (req, res, next) => {
   try {

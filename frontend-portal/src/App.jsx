@@ -16,6 +16,7 @@ import PortalDocuments from './pages/PortalDocuments';
 import PortalInvoices from './pages/PortalInvoices';
 import PortalHerd from './pages/PortalHerd';
 import PortalHerdAnimal from './pages/PortalHerdAnimal';
+import PortalAiClient from './pages/PortalAiClient';
 
 const HomePage = lazy(() => import('./pages/public/HomePage'));
 const ServicesPage = lazy(() => import('./pages/public/ServicesPage'));
@@ -83,6 +84,7 @@ export default function App() {
               <Route path="/documents" element={<ProtectedPortalRoute><PortalDocuments /></ProtectedPortalRoute>} />
               <Route path="/invoices" element={<ProtectedPortalRoute><PortalInvoices /></ProtectedPortalRoute>} />
               <Route path="/reports/:id" element={<ProtectedPortalRoute><PortalReportView /></ProtectedPortalRoute>} />
+              <Route path="/ai" element={<ProtectedPortalRoute><PortalAiClient /></ProtectedPortalRoute>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

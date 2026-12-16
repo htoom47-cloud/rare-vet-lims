@@ -1,0 +1,49 @@
+{
+  "generatedAt": "2026-12-16T16:44:57.873Z",
+  "summary": {
+    "pass": 8,
+    "fail": 0
+  },
+  "results": [
+    {
+      "id": "F1_no_openai_key",
+      "status": "PASS",
+      "detail": "provider=groq; OPENAI_API_KEY is not required"
+    },
+    {
+      "id": "F2_groq_free",
+      "status": "PASS",
+      "detail": "provider=groq model=openai/gpt-oss-120b paid=false"
+    },
+    {
+      "id": "F3_db_without_ai",
+      "status": "PASS",
+      "detail": "price query answered from DB without model"
+    },
+    {
+      "id": "F4_domain_block",
+      "status": "PASS",
+      "detail": "out-of-scope refused without model"
+    },
+    {
+      "id": "F5_pii_redacted",
+      "status": "PASS",
+      "detail": "customer name, phone, email, and animal name removed before send"
+    },
+    {
+      "id": "F6_quota_db_continues",
+      "status": "PASS",
+      "detail": "when free quota is exhausted, DB answers still run and the model is not called"
+    },
+    {
+      "id": "F7_live_uncached",
+      "status": "PASS",
+      "detail": "two live ids chatcmpl-84427167-371d-4315-bd9a-d0a5cad1a3ab / chatcmpl-9e66d728-b23e-444c-a789-8e6e45d45ae0; nonce echoed"
+    },
+    {
+      "id": "F8_arabic_sources",
+      "status": "PASS",
+      "detail": "Arabic interpretation cites the supplied source and omits customer PII"
+    }
+  ]
+}
