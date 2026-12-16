@@ -6,6 +6,7 @@ import { Plus, CreditCard, Download, Printer, BarChart3, Receipt, MapPin, Packag
 import CreditNotePanel from '../components/billing/CreditNotePanel';
 import toast from 'react-hot-toast';
 import DataTable from '../components/ui/DataTable';
+import { storedInvoiceAmounts } from '../../../backend/src/utils/invoice-list-amounts';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
 import CustomerSearch from '../components/customers/CustomerSearch';
@@ -508,9 +509,11 @@ export default function Billing() {
   const columns = [
     { key: 'invoice_number', label: t('billing.invoice') },
     { key: 'customer_name', label: t('customers.fullName') },
-    { key: 'subtotal', label: t('billing.subtotal'), render: (r) => `SAR ${parseFloat(r.subtotal).toFixed(2)}` },
-    { key: 'tax_amount', label: t('billing.tax'), render: (r) => `SAR ${parseFloat(r.tax_amount).toFixed(2)}` },
-    { key: 'total', label: t('billing.total'), render: (r) => `SAR ${parseFloat(r.total).toFixed(2)}` },
+    { key: 'before_discount', label: t('billing.amountBeforeDiscount'), render: (r) => `SAR ${storedInvoiceAmounts(r).beforeDiscount.toFixed(2)}` },
+    { key: 'discount', label: t('billing.discount'), render: (r) => `SAR ${storedInvoiceAmounts(r).discount.toFixed(2)}` },
+    { key: 'net_before_tax', label: t('billing.netBeforeTax'), render: (r) => `SAR ${storedInvoiceAmounts(r).netBeforeTax.toFixed(2)}` },
+    { key: 'tax_amount', label: t('billing.tax'), render: (r) => `SAR ${storedInvoiceAmounts(r).tax.toFixed(2)}` },
+    { key: 'total', label: t('billing.total'), render: (r) => `SAR ${storedInvoiceAmounts(r).total.toFixed(2)}` },
     { key: 'status', label: t('common.status'), render: (r) => (
       <StatusBadge status={invoiceDisplayStatus(r)} label={statusLabel(r)} />
     ) },
@@ -745,7 +748,9 @@ export default function Billing() {
             </div>
 
             <div className="bg-gray-50 dark:bg-gray-700/50 p-4 rounded-lg text-sm space-y-1">
-              <div className="flex justify-between"><span>{t('billing.subtotal')}:</span><span>SAR {parseFloat(detailInvoice.subtotal).toFixed(2)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.amountBeforeDiscount')}:</span><span>SAR {storedInvoiceAmounts(detailInvoice).beforeDiscount.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.discount')}:</span><span>SAR {storedInvoiceAmounts(detailInvoice).discount.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.netBeforeTax')}:</span><span>SAR {storedInvoiceAmounts(detailInvoice).netBeforeTax.toFixed(2)}</span></div>
               {parseFloat(detailInvoice.discount_amount) > 0 && (
                 <div className="flex justify-between"><span>{t('billing.testsDiscount')}:</span><span>- SAR {parseFloat(detailInvoice.discount_amount).toFixed(2)}</span></div>
               )}
@@ -755,8 +760,8 @@ export default function Billing() {
               {parseFloat(detailInvoice.field_visit_discount_amount) > 0 && (
                 <div className="flex justify-between"><span>{t('billing.fieldVisitDiscount')}:</span><span>- SAR {parseFloat(detailInvoice.field_visit_discount_amount).toFixed(2)}</span></div>
               )}
-              <div className="flex justify-between"><span>{t('billing.tax')}:</span><span>SAR {parseFloat(detailInvoice.tax_amount).toFixed(2)}</span></div>
-              <div className="flex justify-between font-bold"><span>{t('billing.total')}:</span><span>SAR {parseFloat(detailInvoice.total).toFixed(2)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.tax')}:</span><span>SAR {storedInvoiceAmounts(detailInvoice).tax.toFixed(2)}</span></div>
+              <div className="flex justify-between font-bold"><span>{t('billing.total')}:</span><span>SAR {storedInvoiceAmounts(detailInvoice).total.toFixed(2)}</span></div>
               {parseFloat(detailInvoice.total_paid || 0) > 0 && (
                 <div className="flex justify-between text-green-700"><span>{t('billing.paid')}:</span><span>SAR {parseFloat(detailInvoice.total_paid).toFixed(2)}</span></div>
               )}

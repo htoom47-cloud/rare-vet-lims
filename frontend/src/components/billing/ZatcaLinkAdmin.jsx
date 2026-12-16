@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { billingAPI } from '../../services/api';
+import { describeZatcaLink } from '../../../../backend/src/utils/zatca-status-view';
 
 const empty = () => ({
   environment: 'sandbox',
@@ -132,7 +133,11 @@ export default function ZatcaLinkAdmin({ canEdit }) {
     return <p className="text-center py-10 text-gray-500">{t('common.loading')}</p>;
   }
 
-  const statusLabel = t(`zatca.status.${form.status}`, { defaultValue: form.status });
+  const link = describeZatcaLink(form);
+  const envLabel = t(`zatca.envName.${link.environment}`, { defaultValue: link.environment });
+  const certificateLabel = t(`zatca.certificate.${link.complianceCertificate}`);
+  const sendCertificateLabel = t(`zatca.certificate.${link.sendCertificate}`);
+  const { lastSubmit } = link;
 
   return (
     <div className="card p-5 space-y-4">
@@ -142,11 +147,14 @@ export default function ZatcaLinkAdmin({ canEdit }) {
       </div>
 
       <div className="rounded-lg border p-3 text-sm bg-gray-50 dark:bg-gray-800">
-        <p><strong>{t('zatca.currentStatus')}:</strong> {statusLabel}</p>
-        {form.linked_at && <p className="text-gray-500 mt-1">{t('zatca.linkedAt')}: {new Date(form.linked_at).toLocaleString()}</p>}
+        <p><strong>{t('zatca.environment')}:</strong> {envLabel}</p>
         <p className="text-gray-500 mt-1">
-          {form.send_live_invoices ? t('zatca.liveOn') : t('zatca.liveOff')}
+          {link.autoSend === 'on' ? t('zatca.liveOn') : t('zatca.liveOff')}
         </p>
+        <p className="mt-2">
+          <strong>{t('zatca.complianceCertificate')}:</strong> {certificateLabel}
+        </p>
+        {form.linked_at && <p className="text-gray-500 mt-1">{t('zatca.linkedAt')}: {new Date(form.linked_at).toLocaleString()}</p>}
         {form.last_error && <p className="text-red-700 mt-2">{form.last_error}</p>}
         <p className="mt-2">
           <strong>{t('zatca.complianceStatus')}:</strong>{' '}
@@ -158,8 +166,7 @@ export default function ZatcaLinkAdmin({ canEdit }) {
           </p>
         )}
         <p className="mt-2">
-          <strong>{t('zatca.productionStatus')}:</strong>{' '}
-          {t(`zatca.production.${form.production_status || 'not_issued'}`, { defaultValue: form.production_status })}
+          <strong>{t(`zatca.sendCertificate.${link.environment}`)}:</strong> {sendCertificateLabel}
         </p>
         {form.production_linked_at && (
           <p className="text-gray-500 mt-1">
@@ -170,13 +177,24 @@ export default function ZatcaLinkAdmin({ canEdit }) {
           <strong>{t('zatca.nationalAddress')}:</strong>{' '}
           {form.address_ready ? t('zatca.addressReady') : t('zatca.addressIncomplete')}
         </p>
-        {form.last_live_submit?.at && (
-          <p className="text-gray-500 mt-1">
-            {t('zatca.lastSubmit')}: {form.last_live_submit.invoice_number} — {form.last_live_submit.status}
-            {form.last_live_submit.reason ? ` (${form.last_live_submit.reason})` : ''}
+        {lastSubmit.kind === 'succeeded' && (
+          <p className="text-gray-700 mt-2">
+            <strong>{t('zatca.lastSubmitSuccess')}:</strong> {lastSubmit.invoiceNumber}
             {' · '}
-            {new Date(form.last_live_submit.at).toLocaleString()}
+            {new Date(lastSubmit.at).toLocaleString()}
           </p>
+        )}
+        {lastSubmit.kind === 'attempt' && (
+          <p className="text-amber-800 mt-2">
+            <strong>{t('zatca.lastSubmitAttempt')}:</strong> {lastSubmit.invoiceNumber}
+            {lastSubmit.status ? ` — ${t(`zatca.submitOutcome.${lastSubmit.status}`, { defaultValue: lastSubmit.status })}` : ''}
+            {lastSubmit.reason ? ` (${lastSubmit.reason})` : ''}
+            {' · '}
+            {new Date(lastSubmit.at).toLocaleString()}
+          </p>
+        )}
+        {lastSubmit.kind === 'none' && (
+          <p className="text-gray-500 mt-2">{t('zatca.lastSubmitNone')}</p>
         )}
       </div>
 
@@ -247,7 +265,7 @@ export default function ZatcaLinkAdmin({ canEdit }) {
             {saving ? t('common.loading') : t('invoiceSettings.save')}
           </button>
           <button type="button" className="btn-primary" onClick={onboard} disabled={linking || otp.replace(/\D/g, '').length !== 6}>
-            {linking ? t('common.loading') : t('zatca.connect')}
+            {linking ? t('common.loading') : t('zatca.connectNamed', { env: envLabel })}
           </button>
         </div>
       )}
@@ -261,7 +279,7 @@ export default function ZatcaLinkAdmin({ canEdit }) {
             onClick={runCompliance}
             disabled={testing || form.status !== 'sandbox_linked'}
           >
-            {testing ? t('common.loading') : t('zatca.runCompliance')}
+            {testing ? t('common.loading') : t('zatca.runComplianceNamed', { env: envLabel })}
           </button>
           {Array.isArray(form.compliance_results) && form.compliance_results.length > 0 && (
             <ul className="text-sm space-y-1">
@@ -280,7 +298,7 @@ export default function ZatcaLinkAdmin({ canEdit }) {
             onClick={requestProduction}
             disabled={requestingProduction || form.compliance_status !== 'passed' || (form.has_production_certificate && !form.production_needs_refresh)}
           >
-            {requestingProduction ? t('common.loading') : t('zatca.requestProduction')}
+            {requestingProduction ? t('common.loading') : t('zatca.requestCertificateNamed', { env: envLabel })}
           </button>
         </div>
       )}

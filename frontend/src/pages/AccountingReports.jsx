@@ -13,6 +13,7 @@ import Modal from '../components/ui/Modal';
 import { printInvoiceToEpson, EPSON_PRINT_ERROR } from '../utils/epsonPrint';
 import { labDay } from '../utils/accountingTime';
 import { invoiceDisplayStatus, invoiceNeedsPayment } from '../utils/invoiceDisplay';
+import { storedInvoiceAmounts } from '../../../backend/src/utils/invoice-list-amounts';
 import CreditNotePanel from '../components/billing/CreditNotePanel';
 
 const fmt = (n) => `SAR ${parseFloat(n || 0).toFixed(2)}`;
@@ -542,7 +543,9 @@ export default function AccountingReports() {
                   <th className="p-3 font-semibold">{t('billing.invoice')}</th>
                   <th className="p-3 font-semibold">{t('customers.fullName')}</th>
                   <th className="p-3 font-semibold">{t('common.date')}</th>
-                  <th className="p-3 font-semibold">{t('billing.subtotal')}</th>
+                  <th className="p-3 font-semibold">{t('billing.amountBeforeDiscount')}</th>
+                  <th className="p-3 font-semibold">{t('billing.discount')}</th>
+                  <th className="p-3 font-semibold">{t('billing.netBeforeTax')}</th>
                   <th className="p-3 font-semibold">{t('billing.tax')}</th>
                   <th className="p-3 font-semibold">{t('billing.total')}</th>
                   <th className="p-3 font-semibold">{t('billing.paymentMethod')}</th>
@@ -552,15 +555,19 @@ export default function AccountingReports() {
               </thead>
               <tbody>
                 {invoiceLoading ? (
-                  <tr><td colSpan={9} className="p-8 text-center text-gray-500">{t('common.loading')}</td></tr>
-                ) : invoices.map((inv) => (
+                  <tr><td colSpan={11} className="p-8 text-center text-gray-500">{t('common.loading')}</td></tr>
+                ) : invoices.map((inv) => {
+                  const amounts = storedInvoiceAmounts(inv);
+                  return (
                   <tr key={inv.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800/50">
                     <td className="p-3 font-medium">{inv.invoice_number}</td>
                     <td className="p-3">{inv.customer_name}</td>
                     <td className="p-3">{new Date(inv.created_at).toLocaleDateString()}</td>
-                    <td className="p-3">{fmt(inv.subtotal)}</td>
-                    <td className="p-3">{fmt(inv.tax_amount)}</td>
-                    <td className="p-3 font-semibold">{fmt(inv.total)}</td>
+                    <td className="p-3">{fmt(amounts.beforeDiscount)}</td>
+                    <td className="p-3">{fmt(amounts.discount)}</td>
+                    <td className="p-3">{fmt(amounts.netBeforeTax)}</td>
+                    <td className="p-3">{fmt(amounts.tax)}</td>
+                    <td className="p-3 font-semibold">{fmt(amounts.total)}</td>
                     <td className="p-3 text-xs">
                       {(inv.payment_methods || '').split(',').filter(Boolean).map((m) => paymentMethodLabel(m)).join('، ') || '—'}
                     </td>
@@ -597,7 +604,8 @@ export default function AccountingReports() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             {!invoiceLoading && !invoices.length && (
@@ -663,6 +671,7 @@ export default function AccountingReports() {
                   </div>
                 ))}
               </div>
+              <p className="text-sm text-gray-500">{t('accounting.countedCashNotStored')}</p>
             </>
           )}
         </div>
@@ -892,8 +901,15 @@ export default function AccountingReports() {
             <div className="grid grid-cols-2 gap-3">
               <div><span className="text-gray-500">{t('customers.fullName')}:</span> {detailInvoice.customer_name}</div>
               <div><span className="text-gray-500">{t('common.status')}:</span> <StatusBadge status={invoiceDisplayStatus(detailInvoice)} label={statusLabel(detailInvoice)} /></div>
-              <div><span className="text-gray-500">{t('billing.total')}:</span> <strong>{fmt(detailInvoice.total)}</strong></div>
+              <div><span className="text-gray-500">{t('billing.total')}:</span> <strong>{fmt(storedInvoiceAmounts(detailInvoice).total)}</strong></div>
               <div><span className="text-gray-500">{t('billing.balanceDue')}:</span> <strong className="text-amber-700">{fmt(detailInvoice.balance_due)}</strong></div>
+            </div>
+            <div className="bg-gray-50 dark:bg-gray-700/50 p-3 rounded-lg space-y-1">
+              <div className="flex justify-between"><span>{t('billing.amountBeforeDiscount')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).beforeDiscount)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.discount')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).discount)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.netBeforeTax')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).netBeforeTax)}</span></div>
+              <div className="flex justify-between"><span>{t('billing.tax')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).tax)}</span></div>
+              <div className="flex justify-between font-semibold"><span>{t('billing.total')}</span><span>{fmt(storedInvoiceAmounts(detailInvoice).total)}</span></div>
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => openInvoicePdf(detailInvoice.id)} disabled={pdfLoading} className="btn-secondary text-sm flex items-center gap-1"><Download size={14} /> PDF</button>
