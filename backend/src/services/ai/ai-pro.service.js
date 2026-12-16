@@ -213,7 +213,7 @@ const getMessages = async (conversationId, userId) => {
   return { conversation: conv.rows[0], messages: msgs.rows };
 };
 
-const chat = async (conversationId, userId, message, { language = 'ar', userPermissions = [] } = {}, req = null) => {
+const chat = async (conversationId, userId, message, { language = 'ar', userPermissions = [], userRole = null } = {}, req = null) => {
   const settings = await requireProEnabled();
 
   const conv = await query(
@@ -235,6 +235,7 @@ const chat = async (conversationId, userId, message, { language = 'ar', userPerm
     channel: 'pro',
     language,
     userPermissions,
+    userRole,
   });
   if (direct?.handled) {
     const msgId = await persistAssistant({
@@ -340,12 +341,13 @@ const chat = async (conversationId, userId, message, { language = 'ar', userPerm
   };
 };
 
-const chatStream = async function* (conversationId, userId, message, { language = 'ar', userPermissions = [] } = {}, req = null) {
+const chatStream = async function* (conversationId, userId, message, { language = 'ar', userPermissions = [], userRole = null } = {}, req = null) {
   const direct = await tryDirectAnswer({
     text: message,
     channel: 'pro',
     language,
     userPermissions,
+    userRole,
   });
   if (direct?.handled) {
     const settingsOk = await requireProEnabled();

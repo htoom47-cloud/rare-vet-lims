@@ -240,6 +240,7 @@ router.post('/pro/conversations/:id/messages', requireEnvPro, authorize(PERMISSI
       {
         language: req.body?.language || req.user.language || 'ar',
         userPermissions: req.user.permissions || [],
+        userRole: req.user.role_name || req.user.role || null,
       },
       req
     );
@@ -260,6 +261,7 @@ router.post('/pro/conversations/:id/messages/stream', requireEnvPro, authorize(P
       {
         language: req.body?.language || 'ar',
         userPermissions: req.user.permissions || [],
+        userRole: req.user.role_name || req.user.role || null,
       },
       req
     )) {

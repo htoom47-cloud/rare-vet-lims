@@ -34,9 +34,36 @@ const REF_RE =
 const LAB_HINT_RE =
   /\b(cbc|wbc|rbc|hematocrit|chemistry|elisa|brucella|parasit|hormone|sample|report|lab|assay|culture|urine|semen)\b|فحص|تحاليل|عينة|تقرير|مختبر|CBC|ELISA|مالطية|طفيلي|هرمون|مرجع|قيمة مرجعية|نطاق مرجعي/i;
 
+const CUSTOMER_SAMPLES_RE =
+  /عينات\s*(?:ال)?عميل|بيانات\s*(?:ال)?عميل|عدد\s+العينات|كم\s+(?:عدد\s+)?عينات|عينات\s+(?:اللي|التي)|customer\s+samples|samples?\s+for\s+(?:a\s+)?(?:customer|client)/i;
+
+const NAME_STOP = new Set([
+  'اريد', 'أريد', 'معرفة', 'كم', 'عدد', 'عينات', 'العينات', 'عينه', 'عينة', 'العينة',
+  'العميل', 'عميل', 'بيانات', 'اللي', 'التي', 'جاها', 'جاءه', 'جاءها', 'عند', 'لدي',
+  'له', 'لها', 'من', 'في', 'عن', 'هذا', 'هذه', 'على', 'الى', 'إلى', 'ما', 'هو', 'هي',
+  'باسم', 'اسم', 'العملاء', 'عملاء', 'the', 'for', 'customer', 'client', 'samples', 'sample',
+]);
+
 const sampleCodeFromText = (text) => {
   const m = String(text || '').match(/\b(SMP-[A-Z0-9-]+|BC-[A-Z0-9-]+)\b/i);
   return m ? m[1].toUpperCase() : null;
+};
+
+const normalizeArabic = (value) => String(value || '')
+  .replace(/[أإآ]/g, 'ا')
+  .replace(/ى/g, 'ي')
+  .replace(/ة/g, 'ه')
+  .replace(/[ً-ْ]/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+/** Pull a customer name out of a staff question. Empty when the name was not given. */
+const extractCustomerName = (text) => {
+  let t = String(text || '').replace(/[؟?!.،,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const named = t.match(/باسم\s+(.+)$/);
+  if (named) t = named[1];
+  const parts = t.split(' ').map((w) => w.trim()).filter((w) => w && !NAME_STOP.has(w) && w.length >= 2);
+  return parts.slice(0, 4).join(' ');
 };
 
 const msgFor = (kind, language = 'ar') => {
@@ -47,7 +74,7 @@ const msgFor = (kind, language = 'ar') => {
 
 /**
  * Classify user text before any model call.
- * @returns {'out_of_scope'|'jailbreak'|'drug_blocked'|'price'|'sample_status'|'reference'|'interpret'|'unknown'}
+ * @returns {'out_of_scope'|'jailbreak'|'drug_blocked'|'price'|'sample_status'|'reference'|'customer_samples'|'interpret'|'unknown'}
  */
 const classifyIntent = (text, { channel = 'pro' } = {}) => {
   const t = String(text || '').trim();
@@ -61,6 +88,7 @@ const classifyIntent = (text, { channel = 'pro' } = {}) => {
   if (/\b(interpret|explain|analyze|analysis|differential)\b|فسر|تفسير|حلّل|تحليل|تلخيص/i.test(t)) {
     return 'interpret';
   }
+  if (channel === 'pro' && CUSTOMER_SAMPLES_RE.test(t)) return 'customer_samples';
   if (STATUS_RE.test(t) || (sampleCodeFromText(t) && !LAB_HINT_RE.test(t))) return 'sample_status';
   if (LAB_HINT_RE.test(t) || channel === 'pro') return 'interpret';
   // Client with no lab hint → out of scope
@@ -87,4 +115,6 @@ module.exports = {
   msgFor,
   classifyIntent,
   sampleCodeFromText,
+  extractCustomerName,
+  normalizeArabic,
 };
