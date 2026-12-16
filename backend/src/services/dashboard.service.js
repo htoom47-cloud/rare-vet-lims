@@ -17,6 +17,26 @@ const monthMatch = (column) =>
 
 const portalVisible = portalSync.portalVisibilitySql('r');
 
+const countDailySamples = async () => {
+  const result = await query(
+    `SELECT COUNT(*)::int AS count FROM samples s
+     WHERE ${todayMatch('s.created_at')}`
+  );
+  return result.rows[0]?.count || 0;
+};
+
+/** Same rule as the admin dashboard card «تقارير بانتظار الاعتماد». */
+const countReportsPendingApproval = async () => {
+  const result = await query(
+    `SELECT COUNT(*)::int AS count FROM reports r
+     WHERE r.pdf_url IS NOT NULL
+       AND r.lab_specialist_approved_by IS NULL
+       AND r.vet_approved_by IS NULL
+       AND r.is_final IS NOT TRUE`
+  );
+  return result.rows[0]?.count || 0;
+};
+
 const getOperationsStats = async () => {
   const invoiceRequiredFilter = env.features?.requireInvoiceBeforeBarcode
     ? `AND NOT EXISTS (
@@ -58,13 +78,7 @@ const getOperationsStats = async () => {
        WHERE s.status IN ('received', 'running')
          ${env.features?.requireLabHandover ? 'AND s.lab_handover_at IS NOT NULL' : ''}`
     ),
-    query(
-      `SELECT COUNT(*)::int AS count FROM reports r
-       WHERE r.pdf_url IS NOT NULL
-         AND r.lab_specialist_approved_by IS NULL
-         AND r.vet_approved_by IS NULL
-         AND r.is_final IS NOT TRUE`
-    ),
+    countReportsPendingApproval().then((count) => ({ rows: [{ count }] })),
     reportNotify.countCustomersWaitingToSend(),
     query(
       `SELECT COUNT(*)::int AS count FROM notification_queue
@@ -171,10 +185,7 @@ const getStats = async () => {
     technicianPerf,
     statusBreakdown,
   ] = await Promise.all([
-    query(
-      `SELECT COUNT(*)::int AS count FROM samples s
-       WHERE ${todayMatch(sampleDayCol)}`
-    ),
+    countDailySamples().then((count) => ({ rows: [{ count }] })),
     query(
       `SELECT COUNT(*)::int AS count FROM samples s
        WHERE ${monthMatch(sampleDayCol)}`
@@ -302,4 +313,11 @@ const getTechnicianDashboard = async (userId) => {
   };
 };
 
-module.exports = { getStats, getTechnicianDashboard, listDataErrors, listFailedMessages };
+module.exports = {
+  getStats,
+  getTechnicianDashboard,
+  listDataErrors,
+  listFailedMessages,
+  countDailySamples,
+  countReportsPendingApproval,
+};
