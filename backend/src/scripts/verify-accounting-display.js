@@ -186,6 +186,15 @@ check('screens read the display helpers and do not recalculate VAT', () => {
   assert.ok(!/submitInvoiceZatca|submitAllInvoicesZatca/.test(zatca));
 });
 
+check('daily totals omit cancelled invoices and add every stored discount', () => {
+  const accounting = fs.readFileSync(path.join(__dirname, '../services/accounting.service.js'), 'utf8');
+  assert.ok(accounting.includes("SUM(i.total) FILTER (WHERE i.status <> 'cancelled')"));
+  assert.ok(accounting.includes("SUM(i.tax_amount) FILTER (WHERE i.status <> 'cancelled')"));
+  assert.ok(accounting.includes('package_discount_amount'));
+  assert.ok(accounting.includes('field_visit_discount_amount'));
+  assert.ok(accounting.includes("FILTER (WHERE i.status <> 'cancelled'), 0) AS discount_total"));
+});
+
 const finish = () => {
   console.log(`\n=== Accounting display result: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);

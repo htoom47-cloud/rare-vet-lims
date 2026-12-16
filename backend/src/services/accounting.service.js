@@ -409,9 +409,13 @@ const getDailyFullSummary = async (date, client = null) => {
     q(
       `SELECT
         COUNT(*) AS invoice_count,
-        COALESCE(SUM(i.total), 0) AS invoiced_total,
-        COALESCE(SUM(i.tax_amount), 0) AS tax_total,
-        COALESCE(SUM(i.discount_amount), 0) AS discount_total,
+        COALESCE(SUM(i.total) FILTER (WHERE i.status <> 'cancelled'), 0) AS invoiced_total,
+        COALESCE(SUM(i.tax_amount) FILTER (WHERE i.status <> 'cancelled'), 0) AS tax_total,
+        COALESCE(SUM(
+          COALESCE(i.discount_amount, 0)
+          + COALESCE(i.package_discount_amount, 0)
+          + COALESCE(i.field_visit_discount_amount, 0)
+        ) FILTER (WHERE i.status <> 'cancelled'), 0) AS discount_total,
         COUNT(*) FILTER (
           WHERE i.status NOT IN ('cancelled', 'refunded', 'partial_refunded')
             AND ${due} > 0.01
