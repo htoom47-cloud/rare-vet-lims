@@ -162,13 +162,40 @@ const getDailyCollections = async (date) => {
     }
   }
   const refundsH = refundsResult.rows.reduce((sum, row) => sum + toHalalas(row.amount), 0);
+  const deposits = await sumStoreCreditDeposits(day, day);
+  paymentsH += deposits.totalH;
+  addHalalasToMethodMap(byMethod, deposits.byMethodH);
+
+  let depositRows = [];
+  try {
+    const listed = await query(
+      `SELECT e.amount, e.method, e.created_at, c.full_name AS customer_name
+       FROM customer_store_credit_entries e
+       LEFT JOIN customers c ON c.id = e.customer_id
+       WHERE e.entry_type = 'deposit'
+         AND ${labDateSql('e.created_at')} = $1::date
+       ORDER BY e.created_at DESC`,
+      [day]
+    );
+    depositRows = listed.rows.map((row) => ({
+      invoice_number: null,
+      customer_name: row.customer_name,
+      method: row.method,
+      amount: row.amount,
+      created_at: row.created_at,
+      kind: 'store_credit_deposit',
+    }));
+  } catch (err) {
+    if (err.code !== TABLE_MISSING && err.code !== COLUMN_MISSING) throw err;
+  }
 
   return {
     date: day,
-    payments: result.rows,
+    payments: [...depositRows, ...result.rows],
     refunds: refundsResult.rows,
     total: fromHalalas(paymentsH),
     store_credit_applied_total: fromHalalas(storeCreditAppliedH),
+    store_credit_deposited_total: fromHalalas(deposits.totalH),
     refunds_total: fromHalalas(refundsH),
     net_total: fromHalalas(paymentsH - refundsH),
     by_method: byMethod,
@@ -295,6 +322,10 @@ const getRevenueSummary = async (from, to) => {
   const invoicedTax = parseFloat(invoiced.rows[0].tax);
   const creditTotal = parseFloat(credits.rows[0].total);
   const creditTax = parseFloat(credits.rows[0].tax);
+  const deposits = await sumStoreCreditDeposits(fromDate, toDate);
+  const merged = {};
+  for (const row of byMethod.rows) merged[row.method] = parseFloat(row.total);
+  addHalalasToMethodMap(merged, deposits.byMethodH);
 
   return {
     from: fromDate,
@@ -305,14 +336,49 @@ const getRevenueSummary = async (from, to) => {
     tax_invoices: invoicedTax,
     tax_credit_notes: creditTax,
     tax_total: invoicedTax - creditTax,
-    collections_total: parseFloat(collections.rows[0].total),
+    collections_total: fromHalalas(toHalalas(collections.rows[0].total) + deposits.totalH),
     store_credit_applied_total: parseFloat(storeCreditApplied.rows[0].total),
-    by_method: byMethod.rows,
+    store_credit_deposited_total: fromHalalas(deposits.totalH),
+    by_method: Object.entries(merged).map(([method, total]) => ({ method, total })),
   };
 };
 
 const TABLE_MISSING = '42P01';
 const COLUMN_MISSING = '42703';
+
+/** Cash, card, transfer, or Tamara received when customer credit was added. Not invoice payments. */
+const sumStoreCreditDeposits = async (fromDate, toDate, client = null) => {
+  const q = client ? client.query.bind(client) : query;
+  try {
+    const { rows } = await q(
+      `SELECT COALESCE(method, '') AS method, COALESCE(SUM(amount), 0) AS total
+       FROM customer_store_credit_entries
+       WHERE entry_type = 'deposit'
+         AND ${labDateSql('created_at')} BETWEEN $1::date AND $2::date
+       GROUP BY method`,
+      [fromDate, toDate]
+    );
+    const byMethodH = {};
+    let totalH = 0;
+    for (const row of rows) {
+      const h = toHalalas(row.total);
+      totalH += h;
+      if (row.method) byMethodH[row.method] = (byMethodH[row.method] || 0) + h;
+    }
+    return { totalH, byMethodH };
+  } catch (err) {
+    if (err.code === TABLE_MISSING || err.code === COLUMN_MISSING) {
+      return { totalH: 0, byMethodH: {} };
+    }
+    throw err;
+  }
+};
+
+const addHalalasToMethodMap = (byMethod, byMethodH) => {
+  for (const [method, h] of Object.entries(byMethodH)) {
+    byMethod[method] = fromHalalas(toHalalas(byMethod[method] || 0) + h);
+  }
+};
 
 const sumCashPurchaseOutflowsHalalas = async (day, client = null) => {
   const q = client ? client.query.bind(client) : query;
@@ -398,9 +464,12 @@ const getDailyFullSummary = async (date, client = null) => {
   const by_method = {};
   for (const row of byMethod.rows) by_method[row.method] = parseFloat(row.total);
 
-  const collectionsH = toHalalas(payments.rows[0].collections_total);
+  const paymentCollectionsH = toHalalas(payments.rows[0].collections_total);
   const storeCreditAppliedH = toHalalas(payments.rows[0].store_credit_applied_total);
   const refundsH = toHalalas(refunds.rows[0].refunds_total);
+  const deposits = await sumStoreCreditDeposits(day, day, client);
+  const collectionsH = paymentCollectionsH + deposits.totalH;
+  addHalalasToMethodMap(by_method, deposits.byMethodH);
   const cashPurchaseOutflowsH = await sumCashPurchaseOutflowsHalalas(day, client);
   const net_collections = fromHalalas(collectionsH - refundsH);
   const cash_purchase_outflows = fromHalalas(cashPurchaseOutflowsH);
@@ -420,6 +489,7 @@ const getDailyFullSummary = async (date, client = null) => {
     net_collections,
     collections_total: fromHalalas(collectionsH),
     store_credit_applied_total: fromHalalas(storeCreditAppliedH),
+    store_credit_deposited_total: fromHalalas(deposits.totalH),
     refunds_total: fromHalalas(refundsH),
     cash_purchase_outflows,
     expected_cash,
