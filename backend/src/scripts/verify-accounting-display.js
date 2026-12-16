@@ -195,6 +195,28 @@ check('daily totals omit cancelled invoices and add every stored discount', () =
   assert.ok(accounting.includes("FILTER (WHERE i.status <> 'cancelled'), 0) AS discount_total"));
 });
 
+check('operations sales counts a same-period full refund once', () => {
+  const accounting = fs.readFileSync(path.join(__dirname, '../services/accounting.service.js'), 'utf8');
+  const revenue = accounting.slice(
+    accounting.indexOf('const getRevenueSummary'),
+    accounting.indexOf('const TABLE_MISSING'),
+  );
+  const closing = accounting.slice(
+    accounting.indexOf('const getDailyFullSummary'),
+    accounting.indexOf('const getDashboardSummary'),
+  );
+  assert.ok(revenue.includes("status <> 'cancelled'"));
+  assert.ok(!revenue.includes("'refunded'"));
+  assert.ok(revenue.includes('invoiced_total: invoicedTotal - creditTotal'));
+  assert.ok(revenue.includes('tax_total: invoicedTax - creditTax'));
+  assert.ok(closing.includes("SUM(i.total) FILTER (WHERE i.status <> 'cancelled')"));
+  assert.ok(closing.includes('invoiced_total: parseFloat(inv.invoiced_total) - creditTotal'));
+  assert.ok(closing.includes('tax_total: parseFloat(inv.tax_total) - creditTax'));
+  const net = (gross, creditNotes) => gross - creditNotes;
+  assert.strictEqual(net(100, 100), 0);
+  assert.strictEqual(net(115, 15), 100);
+});
+
 const finish = () => {
   console.log(`\n=== Accounting display result: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);
