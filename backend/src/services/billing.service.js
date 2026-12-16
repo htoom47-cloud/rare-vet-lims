@@ -10,6 +10,7 @@ const { generateThermalInvoicePDF } = require('../utils/invoice-thermal-pdf');
 const invoiceSettingsService = require('./invoice-settings.service');
 const { syncCustomerArBalance } = require('./accounting.service');
 const ledger = require('./ledger.service');
+const { sumIssuedCreditNotes } = require('./credit-note.service');
 const { assertDayOpen } = require('./daily-closing.service');
 const { logBillingAudit } = require('../utils/billing-audit');
 const { calcDocumentTotals } = require('../utils/discount');
@@ -18,6 +19,7 @@ const { prepareCatalogItems } = require('../utils/vat');
 const { notDeleted } = require('../utils/soft-delete-sql');
 const { fromHalalas, toHalalas } = require('../utils/money');
 const { labDay, labDateSql } = require('../utils/accounting-time');
+const { storedInvoiceAmounts } = require('../utils/invoice-list-amounts');
 const {
   evaluatePayment,
   invoiceStatusAfterSettlement,
@@ -442,6 +444,26 @@ const cancelInvoice = async (id, reason, userId, req) => {
     if (invoice.status === 'refunded') throw new AppError('Cannot cancel refunded invoice', 400, 'INVALID_STATUS');
     await assertDayOpen(invoiceDate(invoice));
 
+    const paidResult = await client.query(
+      `SELECT COALESCE(SUM(amount), 0) AS paid FROM payments WHERE invoice_id = $1`,
+      [id]
+    );
+    if (toHalalas(paidResult.rows[0].paid) > 0) {
+      throw new AppError(
+        'لا يمكن إلغاء فاتورة عليها دفعات. أصدر إشعار دائن ثم استرداداً.',
+        400,
+        'CANNOT_CANCEL_WITH_PAYMENTS'
+      );
+    }
+    const credited = await sumIssuedCreditNotes(client, id);
+    if (toHalalas(credited) > 0) {
+      throw new AppError(
+        'لا يمكن إلغاء فاتورة عليها إشعار دائن. أصدر إشعار دائن بالمتبقي.',
+        400,
+        'CANNOT_CANCEL_WITH_CREDIT_NOTES'
+      );
+    }
+
     oldStatus = invoice.status;
     customerId = invoice.customer_id;
     invoiceTotal = invoice.total;
@@ -449,6 +471,7 @@ const cancelInvoice = async (id, reason, userId, req) => {
       `UPDATE invoices SET status = 'cancelled', pdf_url = NULL, notes = COALESCE(notes, '') || $2, updated_at = NOW() WHERE id = $1`,
       [id, reason ? `\n[CANCEL] ${reason}` : '']
     );
+    await ledger.postInvoiceCancellation(invoice, userId, client);
     await syncCustomerArBalance(customerId, client);
     await logBillingAudit({
       userId,
@@ -588,19 +611,24 @@ const processRefund = async (data, userId, req, options = {}) => {
 const exportInvoicesCsv = async (filters) => {
   // Cap export size — previous hard-coded 10000 ignored paginate's max(100) but still risky if cap changes.
   const { data } = await listInvoices({ ...filters, page: 1, limit: 500 });
-  const header = ['Invoice No', 'Customer', 'Date', 'Subtotal', 'VAT', 'Total', 'Paid', 'Balance', 'Status', 'Methods'];
-  const rows = data.map((r) => [
+  const header = ['Invoice No', 'Customer', 'Date', 'Amount before discount', 'Discount', 'Net before VAT', 'VAT', 'Total', 'Paid', 'Balance', 'Status', 'Methods'];
+  const rows = data.map((r) => {
+    const amounts = storedInvoiceAmounts(r);
+    return [
     r.invoice_number,
     r.customer_name,
     labDay(r.created_at),
-    parseFloat(r.subtotal).toFixed(2),
-    parseFloat(r.tax_amount).toFixed(2),
-    parseFloat(r.total).toFixed(2),
+    amounts.beforeDiscount.toFixed(2),
+    amounts.discount.toFixed(2),
+    amounts.netBeforeTax.toFixed(2),
+    amounts.tax.toFixed(2),
+    amounts.total.toFixed(2),
     parseFloat(r.total_paid || 0).toFixed(2),
     parseFloat(r.balance_due || 0).toFixed(2),
     r.status,
     r.payment_methods || '',
-  ]);
+  ];
+  });
   return [header, ...rows].map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
 };
 

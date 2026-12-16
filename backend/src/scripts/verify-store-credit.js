@@ -73,9 +73,27 @@ check('recordPayment wires store_credit without cash postPayment', () => {
     || /if \(isStoreCredit\)[\s\S]*postStoreCreditApply[\s\S]*else if \(data\.method !== 'credit'\)/.test(billingSrc));
 });
 
-check('collections_total excludes store_credit; applied total reported separately', () => {
+check('collections exclude applied store credit, and include deposits', () => {
   assert.ok(accountingSrc.includes("method IS DISTINCT FROM 'store_credit'"));
   assert.ok(accountingSrc.includes('store_credit_applied_total'));
+  assert.ok(accountingSrc.includes("entry_type = 'deposit'"));
+  assert.ok(accountingSrc.includes('store_credit_deposited_total'));
+  assert.ok(accountingSrc.includes('paymentCollectionsH + deposits.totalH'));
+});
+
+check('applied customer credit is shown apart from cash collection', () => {
+  const acctUi = read('../frontend/src/pages/AccountingReports.jsx');
+  const i18n = read('../frontend/src/i18n/index.js');
+  const pdf = read('src/utils/closing-pdf.js');
+  assert.ok(acctUi.includes('d.store_credit_applied_total'));
+  assert.ok(acctUi.includes('summary.store_credit_applied_total'));
+  assert.ok(acctUi.includes("t('accounting.storeCreditApplied')"));
+  assert.ok(acctUi.includes('today_collections'));
+  assert.ok(!acctUi.includes('today_collections +'));
+  assert.ok(i18n.includes("storeCreditApplied: 'Customer credit applied'"));
+  assert.ok(i18n.includes("storeCreditApplied: 'رصيد عميل مُستخدم'"));
+  assert.ok(pdf.includes('store_credit_applied_total'));
+  assert.ok(pdf.includes('رصيد عميل مُستخدم'));
 });
 
 check('payment schema allows store_credit; deposit schema separate', () => {
