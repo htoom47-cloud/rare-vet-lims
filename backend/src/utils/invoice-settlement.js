@@ -16,13 +16,21 @@ const paymentHasDiscountFields = (data) => {
   ));
 };
 
-/** Customer still owes: stored total − payments − credit notes. May be negative (refund due). */
+/**
+ * Customer still owes the lab: stored total − settling payments − credit notes + refunds.
+ * آجل (`credit`) must not be included in alreadyPaid. May be negative when a credit note
+ * exceeds the net cash still held (refund due). Callers floor at zero for balance_due.
+ */
 const computeBalanceHalalas = ({
   storedTotal,
   alreadyPaid = 0,
   creditNotesTotal = 0,
+  alreadyRefunded = 0,
 }) => (
-  toHalalas(storedTotal) - toHalalas(alreadyPaid) - toHalalas(creditNotesTotal)
+  toHalalas(storedTotal)
+  - toHalalas(alreadyPaid)
+  - toHalalas(creditNotesTotal)
+  + toHalalas(alreadyRefunded)
 );
 
 /** Credit notes may still be issued against a paid invoice. Payments do not reduce this cap. */
@@ -86,6 +94,7 @@ const computeSettlement = ({
     storedTotal,
     alreadyPaid,
     creditNotesTotal,
+    alreadyRefunded,
   });
   const refundDueHalalas = computeRefundDueHalalas({
     storedTotal,
@@ -120,6 +129,7 @@ const evaluatePayment = ({
   storedTotal,
   alreadyPaid = 0,
   creditNotesTotal = 0,
+  alreadyRefunded = 0,
   amount,
   paymentData = {},
 }) => {
@@ -140,6 +150,7 @@ const evaluatePayment = ({
     storedTotal,
     alreadyPaid,
     creditNotesTotal,
+    alreadyRefunded,
   });
   if (balanceHalalas <= 0) {
     return {
@@ -164,11 +175,12 @@ const evaluatePayment = ({
  * Stored invoice_status stays on the existing enum.
  * Credit-note-only coverage must not be written as `paid`.
  */
-const invoiceStatusAfterSettlement = (storedTotal, paidHalalas, creditNotesTotal = 0) => {
+const invoiceStatusAfterSettlement = (storedTotal, paidHalalas, creditNotesTotal = 0, refundedHalalas = 0) => {
   const remaining = computeBalanceHalalas({
     storedTotal,
     alreadyPaid: fromHalalas(paidHalalas),
     creditNotesTotal,
+    alreadyRefunded: fromHalalas(refundedHalalas),
   });
   if (paidHalalas <= 0) return 'issued';
   if (remaining <= 0) return 'paid';

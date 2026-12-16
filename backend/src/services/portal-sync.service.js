@@ -48,16 +48,14 @@ const isPortalVisible = (lifecycle, reportRow = {}, options = {}) => {
   const approved = Boolean(
     reportRow.lab_specialist_approved_by || reportRow.vet_approved_by
   );
-  const published = reportRow.is_final === true;
-
-  if (approved || published) return true;
+  if (approved) return true;
 
   const showReviewed = options.showReviewed ?? env.portal?.showReviewed ?? false;
   if (lifecycle === LIFECYCLE.REVIEWED && showReviewed) return true;
   return false;
 };
 
-/** SQL fragment — portal-visible reports: PDF + explicit approval or is_final=true. */
+/** SQL fragment — portal-visible reports: PDF plus a lab or vet approval stamp. */
 const portalVisibilitySql = (reportAlias = 'r') => {
   const r = reportAlias;
   const approved = `(
@@ -65,7 +63,6 @@ const portalVisibilitySql = (reportAlias = 'r') => {
     AND (
       ${r}.lab_specialist_approved_by IS NOT NULL
       OR ${r}.vet_approved_by IS NOT NULL
-      OR ${r}.is_final = true
     )
   )`;
 

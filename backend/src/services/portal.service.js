@@ -995,6 +995,16 @@ const serveReportPdf = async (filename, customerIds, res) => {
 const listInvoices = async (customerIds, { page, limit } = {}) => {
   const ids = asArray(customerIds);
   const { offset, page: p, limit: l } = paginate(page, limit);
+  const { creditNotesTableExists } = require('../utils/credit-notes-schema');
+  const withCredits = await creditNotesTableExists();
+  const creditsJoin = withCredits
+    ? `LEFT JOIN (
+         SELECT invoice_id, SUM(total) AS credited
+         FROM credit_notes WHERE status = 'issued'
+         GROUP BY invoice_id
+       ) cn ON cn.invoice_id = i.id`
+    : '';
+  const creditExpr = withCredits ? 'COALESCE(cn.credited, 0)' : '0';
   const countResult = await query(
     `SELECT COUNT(*) FROM invoices WHERE customer_id = ANY($1::uuid[])
        AND deleted_at IS NULL
@@ -1006,9 +1016,20 @@ const listInvoices = async (customerIds, { page, limit } = {}) => {
   const result = await query(
     `SELECT i.id, i.invoice_number, i.total, i.status, i.created_at, i.pdf_url,
             COALESCE(p.paid, 0) AS total_paid,
-            GREATEST(i.total - COALESCE(p.paid, 0), 0) AS balance_due
+            GREATEST(i.total - COALESCE(p.paid, 0) + COALESCE(rf.refunded, 0) - ${creditExpr}, 0) AS balance_due
      FROM invoices i
-     LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments GROUP BY invoice_id) p ON p.invoice_id = i.id
+     LEFT JOIN (
+       SELECT invoice_id, SUM(amount) AS paid
+       FROM payments
+       WHERE method IS DISTINCT FROM 'credit'
+       GROUP BY invoice_id
+     ) p ON p.invoice_id = i.id
+     LEFT JOIN (
+       SELECT invoice_id, SUM(amount) AS refunded
+       FROM refunds
+       GROUP BY invoice_id
+     ) rf ON rf.invoice_id = i.id
+     ${creditsJoin}
      WHERE i.customer_id = ANY($1::uuid[])
        AND ${notDeleted('i')}
        AND i.status NOT IN ('cancelled', 'refunded')
@@ -1049,10 +1070,13 @@ const serveBrucellaListPdf = async (customerIds, res, { panel } = {}) => {
 const serveInvoicePdf = async (invoiceId, customerIds, res) => {
   const ids = asArray(customerIds);
   const invoice = await query(
-    `SELECT id FROM invoices WHERE id = $1 AND customer_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+    `SELECT id, status FROM invoices
+     WHERE id = $1 AND customer_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
     [invoiceId, ids]
   );
-  if (!invoice.rows[0]) throw new AppError('Invoice not found', 404, 'NOT_FOUND');
+  if (!invoice.rows[0] || ['cancelled', 'refunded'].includes(invoice.rows[0].status)) {
+    throw new AppError('Invoice not found', 404, 'NOT_FOUND');
+  }
   logPortalAccess(ids[0], 'invoice_pdf', invoiceId);
   return billingService.serveInvoicePdf(invoiceId, res);
 };

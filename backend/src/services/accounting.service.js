@@ -5,18 +5,29 @@ const { creditNotesTableExists, ISSUED_CREDITS_JOIN } = require('../utils/credit
 const { toHalalas, fromHalalas, asIntegerHalalas, expectedCashHalalas } = require('../utils/money');
 const { labDay, labDateSql, defaultLabRange } = require('../utils/accounting-time');
 
-const OPEN_INVOICE_STATUSES = ['issued', 'partial', 'paid'];
+const OPEN_INVOICE_STATUSES = ['issued', 'partial', 'paid', 'partial_refunded', 'refunded'];
+
+/** Cash actually received. آجل is not a receipt and must not settle AR or the drawer. */
+const settlingPaidFilter = `method IS DISTINCT FROM 'credit'`;
 
 const remainingSql = (withCredits, paidAlias = 'p') => (
   withCredits
-    ? `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0) - COALESCE(cn.credited, 0), 0)`
-    : `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0), 0)`
+    ? `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0) + COALESCE(rf.refunded, 0) - COALESCE(cn.credited, 0), 0)`
+    : `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0) + COALESCE(rf.refunded, 0), 0)`
 );
 
 const paymentsJoin = (alias = 'p') => `
   LEFT JOIN (
-    SELECT invoice_id, SUM(amount) AS paid FROM payments GROUP BY invoice_id
+    SELECT invoice_id,
+           COALESCE(SUM(amount) FILTER (WHERE ${settlingPaidFilter}), 0) AS paid
+    FROM payments
+    GROUP BY invoice_id
   ) ${alias} ON ${alias}.invoice_id = i.id
+  LEFT JOIN (
+    SELECT invoice_id, COALESCE(SUM(amount), 0) AS refunded
+    FROM refunds
+    GROUP BY invoice_id
+  ) rf ON rf.invoice_id = i.id
 `;
 
 const syncCustomerArBalance = async (customerId, client = null) => {
@@ -77,7 +88,7 @@ const getCustomerStatement = async (customerId) => {
        ${withCredits ? ISSUED_CREDITS_JOIN : ''}
        WHERE i.customer_id = $1
          AND ${notDeleted('i')}
-         AND i.status NOT IN ('cancelled', 'refunded')
+         AND i.status <> 'cancelled'
        ORDER BY i.created_at DESC`,
       [customerId]
     ),
@@ -157,7 +168,7 @@ const getDailyCollections = async (date) => {
     byMethod[row.method] = (byMethod[row.method] || 0) + fromHalalas(amtH);
     if (row.method === 'store_credit') {
       storeCreditAppliedH += amtH;
-    } else {
+    } else if (row.method !== 'credit') {
       paymentsH += amtH;
     }
   }
@@ -213,7 +224,7 @@ const getArAging = async () => {
             COALESCE(SUM(CASE WHEN i.created_at < NOW() - INTERVAL '30 days' AND i.created_at >= NOW() - INTERVAL '60 days' THEN ${due} ELSE 0 END), 0) AS bucket_31_60,
             COALESCE(SUM(CASE WHEN i.created_at < NOW() - INTERVAL '60 days' THEN ${due} ELSE 0 END), 0) AS bucket_61_plus
      FROM customers c
-     LEFT JOIN invoices i ON i.customer_id = c.id AND ${notDeleted('i')} AND i.status NOT IN ('cancelled', 'refunded')
+     LEFT JOIN invoices i ON i.customer_id = c.id AND ${notDeleted('i')} AND i.status <> 'cancelled'
      ${paymentsJoin('p')}
      ${withCredits ? ISSUED_CREDITS_JOIN : ''}
      WHERE c.is_active = true
@@ -282,7 +293,8 @@ const getRevenueSummary = async (from, to) => {
       `SELECT COALESCE(SUM(p.amount), 0) AS total FROM payments p
        JOIN invoices i ON i.id = p.invoice_id AND ${notDeleted('i')}
        WHERE ${labDateSql('p.created_at')} BETWEEN $1::date AND $2::date
-         AND p.method IS DISTINCT FROM 'store_credit'`,
+         AND p.method IS DISTINCT FROM 'store_credit'
+         AND p.method IS DISTINCT FROM 'credit'`,
       [fromDate, toDate]
     ),
     query(
@@ -417,7 +429,7 @@ const getDailyFullSummary = async (date, client = null) => {
           + COALESCE(i.field_visit_discount_amount, 0)
         ) FILTER (WHERE i.status <> 'cancelled'), 0) AS discount_total,
         COUNT(*) FILTER (
-          WHERE i.status NOT IN ('cancelled', 'refunded', 'partial_refunded')
+          WHERE i.status <> 'cancelled'
             AND ${due} > 0.01
         ) AS unpaid_count,
         COUNT(*) FILTER (WHERE i.status = 'cancelled') AS cancelled_count,
@@ -431,7 +443,7 @@ const getDailyFullSummary = async (date, client = null) => {
     ),
     q(
       `SELECT
-         COALESCE(SUM(p.amount) FILTER (WHERE p.method IS DISTINCT FROM 'store_credit'), 0) AS collections_total,
+         COALESCE(SUM(p.amount) FILTER (WHERE p.method IS DISTINCT FROM 'store_credit' AND p.method IS DISTINCT FROM 'credit'), 0) AS collections_total,
          COALESCE(SUM(p.amount) FILTER (WHERE p.method = 'store_credit'), 0) AS store_credit_applied_total
        FROM payments p
        JOIN invoices i ON i.id = p.invoice_id AND ${notDeleted('i')}
@@ -518,7 +530,7 @@ const getDashboardSummary = async (date) => {
       `SELECT COUNT(*) AS c FROM invoices i
        ${paymentsJoin('p')}
        ${withCredits ? ISSUED_CREDITS_JOIN : ''}
-       WHERE i.status IN ('issued', 'partial') AND ${due} > 0.01`
+       WHERE i.status <> 'cancelled' AND ${due} > 0.01`
     ),
     query(`SELECT COUNT(*) AS c FROM invoices WHERE status = 'cancelled' AND ${labDateSql('created_at')} = $1::date`, [day]),
     query(
@@ -555,7 +567,7 @@ const getUnpaidInvoicesReport = async () => {
      JOIN customers c ON i.customer_id = c.id
      ${paymentsJoin('p')}
      ${withCredits ? ISSUED_CREDITS_JOIN : ''}
-     WHERE i.status NOT IN ('cancelled', 'refunded', 'partial_refunded')
+     WHERE i.status <> 'cancelled'
        AND ${due} > 0.01
      ORDER BY i.created_at DESC`
   );

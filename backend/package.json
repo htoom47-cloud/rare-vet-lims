@@ -30,7 +30,7 @@
     "audit:elisa-refs": "node src/scripts/audit-elisa-text-refs.js",
     "ensure:elisa-refs": "node src/scripts/ensure-elisa-text-refs.js",
     "ensure:elisa-refs:apply": "node src/scripts/ensure-elisa-text-refs.js --apply",
-    "test": "echo \"No tests configured\" && exit 0"
+    "test": "node src/scripts/run-static-verifies.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1073.0",

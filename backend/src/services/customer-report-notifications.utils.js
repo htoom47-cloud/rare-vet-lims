@@ -14,9 +14,7 @@ const MSEGAT_SMS_SAFE_CHARS = 650;
 
 const isReportReadyForCustomer = (report = {}) => {
   if (!report.pdf_url) return false;
-  const approved = Boolean(report.lab_specialist_approved_by || report.vet_approved_by);
-  const published = report.is_final !== false;
-  return approved || published;
+  return Boolean(report.lab_specialist_approved_by || report.vet_approved_by);
 };
 
 const buildDetailedReportMessage = ({ name, lab, reports, portalUrl }) => {

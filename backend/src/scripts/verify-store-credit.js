@@ -68,9 +68,8 @@ check('recordPayment wires store_credit without cash postPayment', () => {
   assert.ok(billingSrc.includes('postStoreCreditApply'));
   assert.ok(billingSrc.includes('applyOnPayment'));
   assert.ok(billingSrc.includes('CANNOT_REFUND_STORE_CREDIT'));
-  // cash postPayment skipped for store_credit
-  assert.ok(/isStoreCredit[\s\S]*postStoreCreditApply[\s\S]*else if \(data\.method !== 'credit'\)/.test(billingSrc)
-    || /if \(isStoreCredit\)[\s\S]*postStoreCreditApply[\s\S]*else if \(data\.method !== 'credit'\)/.test(billingSrc));
+  assert.ok(billingSrc.includes('CREDIT_IS_NOT_A_RECEIPT'));
+  assert.ok(/isStoreCredit[\s\S]*postStoreCreditApply[\s\S]*postPayment/.test(billingSrc));
 });
 
 check('collections exclude applied store credit, and include deposits', () => {

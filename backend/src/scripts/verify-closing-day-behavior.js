@@ -3,9 +3,8 @@
  * Does not change closing rules, does not reopen the day, and refuses any host
  * that is not this test database on localhost.
  *
- * The review expected a new invoice, created after the close, to leave the
- * closed day's report unchanged and to appear on the next lab day. This script
- * records that expectation and asserts what the services actually do.
+ * A closed lab day rejects a new invoice. The stored snapshot and the live
+ * report for that day stay as they were at close.
  *
  * Usage:
  *   TEST_DATABASE_URL=postgresql://closing_test:closing_test@127.0.0.1:5432/rare_vet_closing_test \
@@ -142,35 +141,15 @@ const run = async () => {
   } catch (err) {
     createError = err;
   }
+  const extraInvoices = Number((await pool.query(
+    'SELECT COUNT(*) AS n FROM invoices WHERE customer_id = $1',
+    [customerId]
+  )).rows[0].n) - 1;
   steps.push({
     step: '1. create an invoice after the close',
-    result: createdAfter ? 'succeeded' : 'failed',
-    invoice: createdAfter?.invoice_number || null,
-    total: createdAfter ? money(createdAfter.total) : null,
-    error: createError ? `${createError.code || ''} ${createError.message}` : null,
-  });
-
-  let paymentError = null;
-  if (createdAfter) {
-    try {
-      await billing.recordPayment({
-        invoice_id: createdAfter.id,
-        amount: createdAfter.total,
-        method: 'cash',
-      }, userId, null);
-    } catch (err) {
-      paymentError = err;
-    }
-  }
-  const paymentCount = createdAfter
-    ? Number((await pool.query('SELECT COUNT(*) AS n FROM payments WHERE invoice_id = $1', [createdAfter.id])).rows[0].n)
-    : 0;
-  steps.push({
-    step: '2. pay the invoice while the day is closed',
-    result: paymentError?.code === 'DAY_CLOSED' && paymentCount === 0 ? 'blocked' : 'not blocked',
-    code: paymentError?.code || null,
-    message: paymentError?.message || null,
-    payments_saved: paymentCount,
+    result: createError?.code === 'DAY_CLOSED' && !createdAfter ? 'blocked' : 'not blocked',
+    code: createError?.code || null,
+    extra_invoices: extraInvoices,
   });
 
   const liveAfter = figures(await getDailyFullSummary(closedDay));
@@ -180,49 +159,28 @@ const run = async () => {
   );
   const snapshotAfter = figures(snapshotRow.rows[0].totals);
   const nextSummary = figures(await getDailyFullSummary(followingDay));
-  const placed = await pool.query(
-    `SELECT (${labDateSql('created_at')})::text AS lab_date
-     FROM invoices WHERE id = $1`,
-    [createdAfter.id]
-  );
-  const invoiceLabDate = placed.rows[0]?.lab_date || null;
   const stillClosed = snapshotRow.rows[0].status === 'closed';
   const snapshotUnchanged = JSON.stringify(snapshotAfter) === JSON.stringify(recordedSnapshot);
   const liveUnchanged = JSON.stringify(liveAfter) === JSON.stringify(recordedLive);
-  const onNextDay = invoiceLabDate === followingDay && nextSummary.invoice_count === 1;
-  const onClosedDay = invoiceLabDate === closedDay;
 
   steps.push({
-    step: '3. before reopen, compare the closed day and the next day',
+    step: '2. closed day report stays on the snapshot',
     day_status: snapshotRow.rows[0].status,
-    reopened: false,
     snapshot_unchanged: snapshotUnchanged,
     live_report_unchanged: liveUnchanged,
-    live_at_close: recordedLive,
-    live_after_invoice: liveAfter,
     next_day: followingDay,
-    next_day_report: nextSummary,
-    new_invoice_lab_date: invoiceLabDate,
-    expectation: 'closed report unchanged and the new invoice appears on the next day',
-    expectation_met: stillClosed && snapshotUnchanged && liveUnchanged && onNextDay,
+    next_day_invoice_count: nextSummary.invoice_count,
   });
 
   console.log(JSON.stringify({ closed_day: closedDay, following_day: followingDay, steps }, null, 2));
 
-  assert.ok(createdAfter?.id, 'creating an invoice after close should succeed');
-  assert.strictEqual(paymentError?.code, 'DAY_CLOSED');
-  assert.strictEqual(paymentCount, 0);
+  assert.strictEqual(createError?.code, 'DAY_CLOSED');
+  assert.strictEqual(createdAfter, null);
+  assert.strictEqual(extraInvoices, 0);
   assert.strictEqual(stillClosed, true);
   assert.strictEqual(snapshotUnchanged, true, 'stored closing snapshot should stay as written at close');
-  assert.strictEqual(onClosedDay, true, 'current behavior dates the new invoice on the closed lab day');
-  assert.strictEqual(liveAfter.invoice_count, recordedLive.invoice_count + 1);
-  assert.strictEqual(
-    liveAfter.invoiced_total,
-    money(Number(recordedLive.invoiced_total) + Number(createdAfter.total))
-  );
+  assert.strictEqual(liveUnchanged, true, 'live report should stay equal to the snapshot');
   assert.strictEqual(nextSummary.invoice_count, 0);
-  assert.strictEqual(onNextDay, false);
-  assert.strictEqual(liveUnchanged, false);
 
   await resetRows();
   await pool.end();

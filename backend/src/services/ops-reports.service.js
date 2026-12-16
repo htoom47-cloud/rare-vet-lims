@@ -11,14 +11,22 @@ const OPEN_STATUSES = `status NOT IN ('cancelled', 'refunded')`;
 
 const remainingSql = (withCredits, paidAlias = 'p') => (
   withCredits
-    ? `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0) - COALESCE(cn.credited, 0), 0)`
-    : `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0), 0)`
+    ? `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0) + COALESCE(rf.refunded, 0) - COALESCE(cn.credited, 0), 0)`
+    : `GREATEST(i.total - COALESCE(${paidAlias}.paid, 0) + COALESCE(rf.refunded, 0), 0)`
 );
 
 const paymentsJoin = (alias = 'p') => `
   LEFT JOIN (
-    SELECT invoice_id, SUM(amount) AS paid FROM payments GROUP BY invoice_id
+    SELECT invoice_id,
+           COALESCE(SUM(amount) FILTER (WHERE method IS DISTINCT FROM 'credit'), 0) AS paid
+    FROM payments
+    GROUP BY invoice_id
   ) ${alias} ON ${alias}.invoice_id = i.id
+  LEFT JOIN (
+    SELECT invoice_id, COALESCE(SUM(amount), 0) AS refunded
+    FROM refunds
+    GROUP BY invoice_id
+  ) rf ON rf.invoice_id = i.id
 `;
 
 const getOperationsReport = async (from, to) => {
@@ -202,7 +210,7 @@ const getCustomerDossierReport = async (customerId, from, to) => {
        ${withCredits ? ISSUED_CREDITS_JOIN : ''}
        WHERE i.customer_id = $1
          AND ${notDeleted('i')}
-         AND i.status NOT IN ('cancelled', 'refunded')
+         AND i.status <> 'cancelled'
          AND ${labDateSql('i.created_at')} BETWEEN $2::date AND $3::date
        ORDER BY i.created_at DESC`,
       [customerId, ...range]

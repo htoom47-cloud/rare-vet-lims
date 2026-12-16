@@ -1,5 +1,6 @@
 const { query } = require('../../config/database');
 const env = require('../../config/env');
+const { AppError } = require('../../middleware/errorHandler');
 const { PRO_DEFAULT, CLIENT_DEFAULT, ANALYSIS_DEFAULT } = require('./ai-prompts');
 const { getProviderConfig, resolveFreeModel, GROQ_FREE_MODEL } = require('./ai-provider');
 
@@ -53,6 +54,12 @@ const getEffectiveSettings = async () => {
 };
 
 const updateSettings = async (patch, userId) => {
+  if (patch?.pro_enabled === true && !env.features.rarevetAiPro) {
+    throw new AppError('RareVet AI Pro is disabled', 403, 'AI_PRO_DISABLED');
+  }
+  if (patch?.client_enabled === true && !env.features.rarevetAiClient) {
+    throw new AppError('RareVet AI Client is disabled', 403, 'AI_CLIENT_DISABLED');
+  }
   const current = await getSettingsRow();
   const fields = [];
   const params = [];

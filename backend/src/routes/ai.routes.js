@@ -68,7 +68,7 @@ router.get('/status', authorize(PERMISSIONS.AI_PRO_USE, PERMISSIONS.AI_PRO_MANAG
   } catch (err) { next(err); }
 });
 
-router.post('/provider/probe', authorize(PERMISSIONS.AI_PRO_MANAGE), async (req, res, next) => {
+router.post('/provider/probe', requireEnvPro, authorize(PERMISSIONS.AI_PRO_MANAGE), async (req, res, next) => {
   try {
     const data = await probeProvider();
     res.json({ success: true, data });

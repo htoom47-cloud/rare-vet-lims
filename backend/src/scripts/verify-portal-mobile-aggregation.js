@@ -174,8 +174,8 @@ assert('Report with PDF + approval → ready',
 assert('Report without PDF → not ready',
   !isReportReadyForCustomer({ pdf_url: null, lab_specialist_approved_by: 'u1' })
 );
-assert('Report with PDF + is_final null → ready (NULL is not false)',
-  isReportReadyForCustomer({ pdf_url: '/x.pdf', is_final: null })
+assert('Report with PDF and no approval → not ready',
+  !isReportReadyForCustomer({ pdf_url: '/x.pdf', is_final: null })
 );
 assert('Report is_final=false, no approval → not ready',
   !isReportReadyForCustomer({ pdf_url: '/x.pdf', is_final: false })
