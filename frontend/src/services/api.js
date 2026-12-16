@@ -461,6 +461,26 @@ export const billingAPI = {
   customerDossierReport: (params) => api.get('/billing/reports/customer-dossier', { params }),
   journalReport: (params) => api.get('/billing/reports/journal', { params }),
   customerStatement: (customerId) => api.get(`/billing/customers/${customerId}/statement`),
+  openStatementPdf: async (customerId, params = {}) => {
+    const token = localStorage.getItem('accessToken');
+    const qs = new URLSearchParams(params).toString();
+    const response = await fetch(`${API_URL}/billing/customers/${customerId}/statement.pdf${qs ? `?${qs}` : ''}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error('Statement PDF not found');
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const opened = window.open(objectUrl, '_blank');
+    if (!opened) {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'customer-statement.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  },
   invoiceSettings: () => api.get('/billing/invoice-settings'),
   updateInvoiceSettings: (data) => api.put('/billing/invoice-settings', data),
   zatcaStatus: () => api.get('/billing/zatca'),

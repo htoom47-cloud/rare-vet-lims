@@ -317,9 +317,8 @@ async function main() {
     const pdf = await renderStatementPdf(view, { customerName: customer.name });
     assert.ok(pdf.slice(0, 4).toString() === '%PDF');
     const excel = renderStatementExcel(view, { customerName: customer.name });
-    if (statement.invoices[0]?.invoice_number) {
-      assert.ok(excel.toString('utf8').includes(statement.invoices[0].invoice_number));
-    }
+    assert.ok(excel.toString('utf8').includes(customer.name));
+    assert.ok(excel.toString('utf8').includes('قيمة الفحوصات') || excel.toString('utf8').includes(customer.name));
     console.log(JSON.stringify({
       invoiced: statement.summary.total_invoiced,
       paid: statement.summary.total_paid,

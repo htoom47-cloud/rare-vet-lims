@@ -272,6 +272,21 @@ router.get('/customers/:customerId/statement', authorize(PERMISSIONS.BILLING_VIE
   } catch (err) { next(err); }
 });
 
+router.get('/customers/:customerId/statement.pdf', authorize(PERMISSIONS.BILLING_VIEW), async (req, res, next) => {
+  try {
+    const { loadStatementDocument } = require('../services/customer-statement-document.service');
+    const { renderStatementPdf } = require('../utils/customer-statement-export');
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
+    const view = await loadStatementDocument(req.params.customerId, from || to ? { from, to } : null);
+    const buffer = await renderStatementPdf(view);
+    const inline = req.query.inline === '1';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="customer-statement.pdf"`);
+    res.send(buffer);
+  } catch (err) { next(err); }
+});
+
 router.get('/quotes', authorize(PERMISSIONS.BILLING_VIEW), async (req, res, next) => {
   try {
     const data = await quoteService.listQuotes(req.query);

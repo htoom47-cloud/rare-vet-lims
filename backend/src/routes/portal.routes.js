@@ -7,6 +7,7 @@ const { authenticateCustomer } = require('../middleware/customerAuth');
 const entitlements = require('../services/entitlements.service');
 const breederRoutes = require('./portal-breeder.routes');
 const portalAiRoutes = require('./portal-ai.routes');
+const { AppError } = require('../middleware/errorHandler');
 
 const router = express.Router();
 
@@ -149,6 +150,24 @@ router.get('/invoices', async (req, res, next) => {
 router.get('/invoices/:id/pdf', async (req, res, next) => {
   try {
     await portalService.serveInvoicePdf(req.params.id, req.portalCustomerIds, res);
+  } catch (err) { next(err); }
+});
+
+router.get('/statement.pdf', async (req, res, next) => {
+  try {
+    const { loadStatementDocument, ownCustomerId } = require('../services/customer-statement-document.service');
+    const customerId = ownCustomerId(req.portalCustomerIds, req.query.customerId);
+    if (!customerId) {
+      throw new AppError('Statement not found', 404, 'NOT_FOUND');
+    }
+    const { renderStatementPdf } = require('../utils/customer-statement-export');
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
+    const view = await loadStatementDocument(customerId, from || to ? { from, to } : null);
+    const buffer = await renderStatementPdf(view);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${req.query.inline === '1' ? 'inline' : 'attachment'}; filename="customer-statement.pdf"`);
+    res.send(buffer);
   } catch (err) { next(err); }
 });
 

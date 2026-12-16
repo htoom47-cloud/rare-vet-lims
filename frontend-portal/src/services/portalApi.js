@@ -186,6 +186,25 @@ export const portalAiAPI = {
 
 export const portalInvoicesAPI = {
   list: (params) => portalApi.get('/invoices', { params }),
+  openStatement: async () => {
+    const token = localStorage.getItem('portalAccessToken');
+    const response = await fetch(`${API_URL}/portal/statement.pdf?inline=1`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error('Statement PDF not found');
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const opened = window.open(objectUrl, '_blank');
+    if (!opened) {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'customer-statement.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  },
   openPdf: async (id) => {
     const token = localStorage.getItem('portalAccessToken');
     const response = await fetch(`${API_URL}/portal/invoices/${id}/pdf`, {

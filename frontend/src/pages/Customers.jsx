@@ -876,7 +876,16 @@ export default function Customers() {
               </div>
             )}
 
-            <h4 className="font-semibold">{t('customers.financialStatement')}</h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-semibold">{t('customers.financialStatement')}</h4>
+              <button
+                type="button"
+                className="text-primary-600 text-xs hover:underline"
+                onClick={() => billingAPI.openStatementPdf(selected.id, { inline: '1' })}
+              >
+                PDF
+              </button>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
               {[
                 [t('billing.total'), selected.financial_statement?.total_invoiced],

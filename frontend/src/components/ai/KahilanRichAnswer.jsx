@@ -24,6 +24,8 @@ const escapeHtml = (value) => String(value ?? '')
 export default function KahilanRichAnswer({ data, onChoose }) {
   const { t, i18n } = useTranslation();
   const [busy, setBusy] = useState('');
+  const [periodFrom, setPeriodFrom] = useState('');
+  const [periodTo, setPeriodTo] = useState('');
   const statement = data?.statement;
   const choices = data?.choices?.items || [];
   const links = data?.links || [];
@@ -49,16 +51,41 @@ export default function KahilanRichAnswer({ data, onChoose }) {
     }
   };
 
+  const preview = async () => {
+    if (!statement?.customerId || busy) return;
+    setBusy('preview');
+    try {
+      const params = { inline: '1' };
+      if (statement.period?.from) params.from = statement.period.from;
+      if (statement.period?.to) params.to = statement.period.to;
+      const { data: blob } = await rarevetAiAPI.statementPdf(statement.customerId, params);
+      const url = URL.createObjectURL(blob);
+      const opened = window.open(url, '_blank');
+      if (!opened) saveBlob(blob, 'customer-statement.pdf');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || t('rarevetAi.chatFailed'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const applyPeriod = () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(periodFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(periodTo)) return;
+    onChoose?.(`كشف الحساب من ${periodFrom} إلى ${periodTo}`);
+  };
+
   const printStatement = () => {
     if (!statement) return;
     const ar = i18n.language?.startsWith('ar');
+    const side = (value) => (value === 'credit' ? (ar ? 'له' : 'credit') : value === 'due' ? (ar ? 'عليه' : 'due') : '');
     const rows = (statement.rows || []).map((row) => `<tr>
       <td>${escapeHtml(row.date)}</td>
-      <td>${escapeHtml(row.doc)}</td>
       <td>${escapeHtml(ar ? row.description : (row.description_en || row.description))}</td>
+      <td>${escapeHtml(row.samples ?? '')}</td>
       <td>${escapeHtml(showMoney(row.debit))}</td>
       <td>${escapeHtml(showMoney(row.credit))}</td>
-      <td>${escapeHtml(sar(row.balance))}</td>
+      <td>${escapeHtml(`${sar(Math.abs(row.balance || 0))} ${side(row.side)}`)}</td>
     </tr>`).join('');
     const summary = statement.summary || {};
     const html = `<!DOCTYPE html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${escapeHtml(t('rarevetAi.printStatement'))}</title>
@@ -74,8 +101,8 @@ export default function KahilanRichAnswer({ data, onChoose }) {
       <p>${escapeHtml(t('billing.total'))}: ${sar(summary.total_invoiced)} — ${escapeHtml(t('billing.paid'))}: ${sar(summary.total_paid)} — ${escapeHtml(t('billing.balanceDue'))}: ${sar(summary.balance_due)}</p>
       <table><thead><tr>
         <th>${escapeHtml(t('rarevetAi.statementDate'))}</th>
-        <th>${escapeHtml(t('rarevetAi.statementDoc'))}</th>
         <th>${escapeHtml(t('rarevetAi.statementDesc'))}</th>
+        <th>${escapeHtml(t('rarevetAi.statementSamples'))}</th>
         <th>${escapeHtml(t('rarevetAi.statementDebit'))}</th>
         <th>${escapeHtml(t('rarevetAi.statementCredit'))}</th>
         <th>${escapeHtml(t('rarevetAi.statementBalance'))}</th>
@@ -178,8 +205,8 @@ export default function KahilanRichAnswer({ data, onChoose }) {
               <thead className="bg-[#5B3A29] text-[#F7F5F2]">
                 <tr>
                   <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementDate')}</th>
-                  <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementDoc')}</th>
                   <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementDesc')}</th>
+                  <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementSamples')}</th>
                   <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementDebit')}</th>
                   <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementCredit')}</th>
                   <th className="px-2 py-1 text-start font-medium">{t('rarevetAi.statementBalance')}</th>
@@ -189,18 +216,30 @@ export default function KahilanRichAnswer({ data, onChoose }) {
                 {(statement.rows || []).map((row, index) => (
                   <tr key={`${row.doc}-${row.date}-${index}`} className="border-t border-[#E7E0D6]">
                     <td className="px-2 py-1">{row.date}</td>
-                    <td className="px-2 py-1">{row.doc}</td>
                     <td className="px-2 py-1">{row.description}</td>
+                    <td className="px-2 py-1">{row.samples ?? ''}</td>
                     <td className="px-2 py-1">{showMoney(row.debit)}</td>
                     <td className="px-2 py-1">{showMoney(row.credit)}</td>
-                    <td className="px-2 py-1">{sar(row.balance)}</td>
+                    <td className="px-2 py-1">{sar(Math.abs(row.balance || 0))} {row.side === 'credit' ? 'له' : row.side === 'due' ? 'عليه' : ''}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <label className="text-[10px] text-[#5B3A29]">
+              {t('rarevetAi.statementFrom')}
+              <input type="date" value={periodFrom} onChange={(event) => setPeriodFrom(event.target.value)} className="ms-1 rounded border border-[#E7E0D6] px-1 py-0.5 text-xs" />
+            </label>
+            <label className="text-[10px] text-[#5B3A29]">
+              {t('rarevetAi.statementTo')}
+              <input type="date" value={periodTo} onChange={(event) => setPeriodTo(event.target.value)} className="ms-1 rounded border border-[#E7E0D6] px-1 py-0.5 text-xs" />
+            </label>
+            <button type="button" className={buttonClass} onClick={applyPeriod}>{t('rarevetAi.statementApplyPeriod')}</button>
+          </div>
           <div className="flex flex-wrap gap-1">
             <button type="button" className={buttonClass} disabled={!!busy} onClick={() => download('pdf')}>{t('rarevetAi.downloadPdf')}</button>
+            <button type="button" className={buttonClass} disabled={!!busy} onClick={preview}>{t('rarevetAi.previewStatement')}</button>
             <button type="button" className={buttonClass} disabled={!!busy} onClick={() => download('xls')}>{t('rarevetAi.downloadExcel')}</button>
             <button type="button" className={buttonClass} onClick={printStatement}>{t('rarevetAi.printStatement')}</button>
             <Link to={`/customers?id=${statement.customerId}`} className={buttonClass}>{t('rarevetAi.openAccount')}</Link>
