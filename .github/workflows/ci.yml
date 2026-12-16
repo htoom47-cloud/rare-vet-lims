@@ -35,3 +35,6 @@ jobs:
 
       - name: Install backend dependencies
         run: cd backend && npm ci
+
+      - name: Backend static verifies
+        run: cd backend && npm test

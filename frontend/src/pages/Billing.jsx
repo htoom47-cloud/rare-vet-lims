@@ -1095,7 +1095,6 @@ export default function Billing() {
                     <option value="cash">{t('billing.paymentMethods.cash')}</option>
                     <option value="card">{t('billing.paymentMethods.card')}</option>
                     <option value="bank_transfer">{t('billing.paymentMethods.bank_transfer')}</option>
-                    <option value="credit">{t('billing.paymentMethods.credit')}</option>
                     <option value="tamara">{t('billing.paymentMethods.tamara')}</option>
                     {canStoreCredit && Number(selectedInvoice?.customer_store_credit_balance || 0) > 0.009 && (
                       <option value="store_credit">{t('billing.paymentMethods.store_credit')}</option>

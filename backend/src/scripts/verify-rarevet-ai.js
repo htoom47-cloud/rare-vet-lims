@@ -50,7 +50,7 @@ assert.ok(portalRoutes.includes("router.use('/ai', portalAiRoutes)"));
 assert.ok(aiRoutes.includes('AI_PRO_DISABLED') || aiRoutes.includes('rarevetAiPro'));
 assert.ok(aiRoutes.includes('/pro/tools/qc'));
 assert.ok(aiRoutes.includes('/pro/microscopy/assist'));
-assert.ok(aiRoutes.includes('/provider/probe'));
+assert.ok(/router\.post\('\/provider\/probe', requireEnvPro/.test(aiRoutes));
 assert.ok(portalAi.includes('AI_CLIENT_DISABLED'));
 assert.ok(portalAi.includes('/reports/:reportId/explain'));
 assert.ok(engine.includes('callGroq'));

@@ -1,6 +1,6 @@
 const path = require('path');
 const { uuidv4 } = require('../utils/uuid');
-const { query } = require('../config/database');
+const { query, getClient } = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
 const env = require('../config/env');
 const logger = require('../config/logger');
@@ -672,51 +672,67 @@ const generate = async (sampleId, userId, userRole, language = 'ar', options = {
     throw persistErr;
   }
 
-  const dupBeforeInsert = await query(
-    `SELECT id, treatment_recommendations, ai_interpretation, is_final FROM reports
-     WHERE sample_id = $1 AND deleted_at IS NULL
-     ORDER BY created_at DESC LIMIT 1`,
-    [sampleId]
-  );
-  const dup = dupBeforeInsert.rows[0];
-  const reuseDup = dup && (
-    !prelimEnabled
-      ? !options.forceRegenerate
-      : shouldReuseExistingReport({
-        forceRegenerate: options.forceRegenerate,
-        mode,
-        existingIsFinal: dup.is_final !== false,
-      })
-  );
-  if (reuseDup) {
+  // Lock the sample so a timed-out retry cannot insert a second report row.
+  const client = await getClient();
+  let insertedId = null;
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT id FROM samples WHERE id = $1 FOR UPDATE', [sampleId]);
+    const dupBeforeInsert = await client.query(
+      `SELECT id, treatment_recommendations, ai_interpretation, is_final FROM reports
+       WHERE sample_id = $1 AND deleted_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [sampleId]
+    );
+    const dup = dupBeforeInsert.rows[0];
+    const reuseDup = dup && (
+      !prelimEnabled
+        ? !options.forceRegenerate
+        : shouldReuseExistingReport({
+          forceRegenerate: options.forceRegenerate,
+          mode,
+          existingIsFinal: dup.is_final !== false,
+        })
+    );
+    if (reuseDup) {
+      await client.query('COMMIT');
+      try { await deleteFile(savedPdf.url); } catch { /* ignore */ }
+      return reuseExistingReportRow(dup, options);
+    }
+
+    const result = await client.query(
+      `INSERT INTO reports (
+         id, report_number, sample_id, pdf_url, qr_verification_code, generated_by, language,
+         ai_interpretation, treatment_recommendations,
+         lab_specialist_approved_by, lab_specialist_approved_at,
+         vet_approved_by, vet_approved_at,
+         is_final
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       RETURNING *`,
+      [
+        uuidv4(), reportNumber, sampleId, savedPdf.url, verificationCode, userId, language,
+        aiInterpretation || null,
+        treatmentRecommendations || null,
+        approveLab ? userId : null,
+        approveLab ? now : null,
+        approveVet ? userId : null,
+        approveVet ? now : null,
+        isFinal,
+      ]
+    );
+    insertedId = result.rows[0].id;
+    await client.query('COMMIT');
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
     try { await deleteFile(savedPdf.url); } catch { /* ignore */ }
-    return reuseExistingReportRow(dup, options);
+    throw err;
+  } finally {
+    client.release();
   }
 
-  const result = await query(
-    `INSERT INTO reports (
-       id, report_number, sample_id, pdf_url, qr_verification_code, generated_by, language,
-       ai_interpretation, treatment_recommendations,
-       lab_specialist_approved_by, lab_specialist_approved_at,
-       vet_approved_by, vet_approved_at,
-       is_final
-     )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-     RETURNING *`,
-    [
-      uuidv4(), reportNumber, sampleId, savedPdf.url, verificationCode, userId, language,
-      aiInterpretation || null,
-      treatmentRecommendations || null,
-      approveLab ? userId : null,
-      approveLab ? now : null,
-      approveVet ? userId : null,
-      approveVet ? now : null,
-      isFinal,
-    ]
-  );
-
-  await reportLifecycle.recordInitialGeneration(result.rows[0].id);
-  return getById(result.rows[0].id);
+  await reportLifecycle.recordInitialGeneration(insertedId);
+  return getById(insertedId);
   } catch (err) {
     if (err.isOperational) throw err;
     logger.error('Report generation failed', {

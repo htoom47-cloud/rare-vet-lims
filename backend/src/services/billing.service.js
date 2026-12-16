@@ -107,15 +107,20 @@ const listInvoices = async ({
     `SELECT i.*, c.full_name AS customer_name, c.full_name_ar AS customer_name_ar,
             COALESCE(pay.paid, 0) AS total_paid,
             ${withCredits ? 'COALESCE(cn.credited, 0)' : '0'} AS credit_notes_total,
-            GREATEST(i.total - COALESCE(pay.paid, 0)${withCredits ? ' - COALESCE(cn.credited, 0)' : ''}, 0) AS balance_due,
+            GREATEST(i.total - COALESCE(pay.paid, 0) + COALESCE(rf.refunded, 0)${withCredits ? ' - COALESCE(cn.credited, 0)' : ''}, 0) AS balance_due,
             pay.methods AS payment_methods
      FROM invoices i
      LEFT JOIN customers c ON i.customer_id = c.id
      LEFT JOIN (
-       SELECT invoice_id, SUM(amount) AS paid,
+       SELECT invoice_id,
+              COALESCE(SUM(amount) FILTER (WHERE method IS DISTINCT FROM 'credit'), 0) AS paid,
               string_agg(DISTINCT method::text, ',') AS methods
        FROM payments GROUP BY invoice_id
      ) pay ON pay.invoice_id = i.id
+     LEFT JOIN (
+       SELECT invoice_id, COALESCE(SUM(amount), 0) AS refunded
+       FROM refunds GROUP BY invoice_id
+     ) rf ON rf.invoice_id = i.id
      ${withCredits ? `LEFT JOIN (
        SELECT invoice_id, SUM(total) AS credited
        FROM credit_notes WHERE status = 'issued'
@@ -173,7 +178,9 @@ const getInvoiceById = async (id, options = {}) => {
   );
 
   const payments = attachPaymentRefundTotals(paymentsResult.rows);
-  const totalPaid = payments.reduce((s, p) => s + parseFloat(p.amount), 0);
+  const totalPaid = payments
+    .filter((p) => p.method !== 'credit')
+    .reduce((s, p) => s + parseFloat(p.amount), 0);
   const total = parseFloat(invoiceResult.rows[0].total);
   const notes = await creditNotes.listCreditNotesForInvoice(options.client || null, id);
   const creditNotesTotal = notes
@@ -267,6 +274,7 @@ const resolveSupervisedBilling = async (client, data) => {
 
 const createInvoice = async (data, userId, options = {}) => {
   const issued = await withBillingClient(options.client, async (client) => {
+    await assertDayOpen(labDay(), client);
     const invoiceNumber = generateCode('INV');
     const discounted = await discountPresets.applyToDocumentData(data, {
       allowOpenDiscount: options.allowOpenDiscount === true,
@@ -343,11 +351,24 @@ const recordPayment = async (data, userId, req = null, options = {}) => {
       await assertDayOpen(labDay(), client);
     }
 
+    if (data.method === 'credit') {
+      throw new AppError(
+        'آجل ليس تحصيلاً. اترك الفاتورة صادرة إذا كان العميل سيدفع لاحقاً، أو سجّل نقداً أو شبكة أو تحويلاً أو رصيد العميل.',
+        400,
+        'CREDIT_IS_NOT_A_RECEIPT'
+      );
+    }
+
     const paidResult = await client.query(
-      `SELECT COALESCE(SUM(amount), 0) as total_paid FROM payments WHERE invoice_id = $1`,
+      `SELECT COALESCE(SUM(amount) FILTER (WHERE method IS DISTINCT FROM 'credit'), 0) as total_paid
+       FROM payments WHERE invoice_id = $1`,
       [data.invoice_id]
     );
     const alreadyPaid = paidResult.rows[0].total_paid;
+    const refundedOnInvoice = await client.query(
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM refunds WHERE invoice_id = $1`,
+      [data.invoice_id]
+    );
     const creditNotesTotal = await creditNotes.sumIssuedCreditNotes(client, data.invoice_id);
     const storedTotal = invoice.total;
 
@@ -355,6 +376,7 @@ const recordPayment = async (data, userId, req = null, options = {}) => {
       storedTotal,
       alreadyPaid,
       creditNotesTotal,
+      alreadyRefunded: refundedOnInvoice.rows[0].total,
       amount: data.amount,
       paymentData: data,
     });
@@ -378,7 +400,8 @@ const recordPayment = async (data, userId, req = null, options = {}) => {
     const status = invoiceStatusAfterSettlement(
       storedTotal,
       decision.newPaidHalalas,
-      creditNotesTotal
+      creditNotesTotal,
+      toHalalas(refundedOnInvoice.rows[0].total)
     );
     await client.query('UPDATE invoices SET status = $1, pdf_url = NULL WHERE id = $2', [status, data.invoice_id]);
 
@@ -391,7 +414,7 @@ const recordPayment = async (data, userId, req = null, options = {}) => {
         userId,
       });
       await ledger.postStoreCreditApply(payment, invoice, userId, client);
-    } else if (data.method !== 'credit') {
+    } else {
       await ledger.postPayment(payment, invoice, userId, client);
     }
 
@@ -566,6 +589,15 @@ const processRefund = async (data, userId, req, options = {}) => {
     const amount = parseFloat(data.amount);
     if (toHalalas(amount) <= 0 || toHalalas(amount) > refundableH) {
       throw new AppError('Invalid refund amount for this payment', 400, 'INVALID_AMOUNT');
+    }
+
+    const credited = await sumIssuedCreditNotes(client, data.invoice_id);
+    if (toHalalas(credited) < toHalalas(alreadyRefunded) + toHalalas(amount)) {
+      throw new AppError(
+        'أصدر إشعار دائن يغطي مبلغ الاسترداد قبل إعادة النقد.',
+        400,
+        'REFUND_REQUIRES_CREDIT_NOTE'
+      );
     }
 
     const result = await client.query(

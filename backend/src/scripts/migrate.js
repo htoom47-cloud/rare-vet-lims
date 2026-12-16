@@ -403,6 +403,23 @@ async function applyPatches() {
       )
     `);
     await client.query('CREATE INDEX IF NOT EXISTS idx_daily_closings_date ON daily_closings(closing_date DESC)');
+    // One closed row per lab day. Older duplicates stay as history and stop blocking reopen.
+    await client.query(`
+      UPDATE daily_closings older
+      SET status = 'superseded'
+      WHERE older.status = 'closed'
+        AND older.id <> (
+          SELECT newer.id FROM daily_closings newer
+          WHERE newer.closing_date = older.closing_date AND newer.status = 'closed'
+          ORDER BY newer.created_at DESC, newer.id DESC
+          LIMIT 1
+        )
+    `);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_daily_closings_one_closed
+      ON daily_closings (closing_date)
+      WHERE status = 'closed'
+    `);
     await client.query(`
       CREATE TABLE IF NOT EXISTS accounting_reports (
         id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

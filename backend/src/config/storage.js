@@ -55,7 +55,7 @@ const parseUploadUrl = (url) => {
 const uploadUrl = (subdir, filename) => `/uploads/${subdir}/${filename}`;
 
 /** Paths that must not be served without staff JWT (reports, invoices, microscope, internal docs). */
-const PROTECTED_UPLOAD_PREFIXES = ['reports/', 'invoices/', 'microscope/', 'ministry-docs/', 'purchases/', 'brucella-lists/'];
+const PROTECTED_UPLOAD_PREFIXES = ['reports/', 'invoices/', 'closings/', 'microscope/', 'ministry-docs/', 'purchases/', 'brucella-lists/'];
 
 const isProtectedUploadPath = (rel) =>
   PROTECTED_UPLOAD_PREFIXES.some((prefix) => rel.startsWith(prefix));

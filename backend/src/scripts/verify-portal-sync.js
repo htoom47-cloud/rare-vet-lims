@@ -85,10 +85,16 @@ check('Approved visible', () => {
   );
 });
 
-check('Published visible', () => {
+check('Final PDF without approval stays off the portal', () => {
   const row = { pdf_url: '/uploads/r.pdf', is_final: true };
   const lifecycle = portalSync.resolveReportLifecycle(row, { hasValidatedResults: true });
   assert.strictEqual(lifecycle, portalSync.LIFECYCLE.PUBLISHED);
+  assert.strictEqual(portalSync.isPortalVisible(lifecycle, row), false);
+});
+
+check('Final PDF with approval is visible', () => {
+  const row = { pdf_url: '/uploads/r.pdf', is_final: true, vet_approved_by: 'u1' };
+  const lifecycle = portalSync.resolveReportLifecycle(row, { hasValidatedResults: true });
   assert.strictEqual(portalSync.isPortalVisible(lifecycle, row), true);
 });
 

@@ -532,7 +532,7 @@ check('daily closing includes refunds by refund created_at, not invoice date', (
     accountingSrc.indexOf('const getDailyFullSummary'),
     accountingSrc.indexOf('const getDashboardSummary')
   );
-  assert.ok(/labDateSql\('created_at'\)/.test(summarySrc) || /labDateSql\(`created_at`\)/.test(summarySrc));
+  assert.ok(/labDateSql\('r\.created_at'\)/.test(summarySrc));
   assert.ok(/refunds_total/.test(summarySrc));
   assert.ok(/net_collections/.test(summarySrc));
   assert.ok(!/created_at::date/.test(summarySrc));
@@ -594,6 +594,11 @@ check('credit-note admin override requires a dedicated role, not a session GUC',
 console.log(`\n=== Credit-note safety result: ${passed} passed, ${failed} failed ===\n`);
 
 if (failed) process.exit(1);
+
+if (!process.env.TEST_DATABASE_URL) {
+  console.log('=== Integration: SKIPPED (set TEST_DATABASE_URL to run the local credit-note transaction) ===\n');
+  process.exit(0);
+}
 
 const integration = require('./verify-billing-credit-note-integration');
 integration.run()
