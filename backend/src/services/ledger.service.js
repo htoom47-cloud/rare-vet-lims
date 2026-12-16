@@ -131,6 +131,30 @@ const postInvoice = async (invoice, userId, client) => {
   );
 };
 
+/** Reverse an unpaid invoice. Original invoice journal stays. Distinct source so it can post once. */
+const postInvoiceCancellation = async (invoice, userId, client) => {
+  const arId = await getAccountId('1100', client);
+  const revId = await getAccountId('4100', client);
+  const vatId = await getAccountId('2100', client);
+  const lines = buildCreditNoteJournalLines({
+    total: invoice.total,
+    tax_amount: invoice.tax_amount,
+    arId,
+    revId,
+    vatId,
+  });
+  if (!lines.length) return null;
+
+  return createEntry(
+    `Cancel invoice ${invoice.invoice_number}`,
+    'invoice_cancellation',
+    invoice.id,
+    userId,
+    lines,
+    client
+  );
+};
+
 const cashAccountForMethod = (method) => (
   method === 'bank_transfer' || method === 'tamara' ? '1020' : '1010'
 );
@@ -260,6 +284,7 @@ module.exports = {
   ensureAccountsSeeded,
   getAccountId,
   postInvoice,
+  postInvoiceCancellation,
   postPayment,
   postStoreCreditDeposit,
   postStoreCreditApply,

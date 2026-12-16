@@ -277,6 +277,31 @@ check('credit note reversing lines balance (revenue + VAT vs AR)', () => {
   assert.strictEqual(credit, 6500);
 });
 
+check('invoice cancellation reversal mirrors the invoice journal on a distinct source', () => {
+  const args = { total: 115, tax_amount: 15, arId: 'ar', revId: 'rev', vatId: 'vat' };
+  const issued = buildInvoiceJournalLines(args);
+  const reversed = buildCreditNoteJournalLines(args);
+  assert.ok(journalIsBalanced(issued));
+  assert.ok(journalIsBalanced(reversed));
+  const issuedAr = issued.find((line) => line.accountId === 'ar');
+  const reversedAr = reversed.find((line) => line.accountId === 'ar');
+  assert.strictEqual(toHalalas(issuedAr.debit), toHalalas(reversedAr.credit));
+  assert.strictEqual(toHalalas(issuedAr.credit), 0);
+  assert.strictEqual(toHalalas(reversedAr.debit), 0);
+  assert.ok(/const postInvoiceCancellation/.test(ledgerSrc));
+  assert.ok(/'invoice_cancellation'/.test(ledgerSrc));
+  assert.ok(/buildCreditNoteJournalLines/.test(ledgerSrc.slice(
+    ledgerSrc.indexOf('const postInvoiceCancellation'),
+    ledgerSrc.indexOf('const cashAccountForMethod')
+  )));
+  const cancelFn = billingSrc.slice(
+    billingSrc.indexOf('const cancelInvoice'),
+    billingSrc.indexOf('const processRefund')
+  );
+  assert.ok(/ledger\.postInvoiceCancellation\(invoice, userId, client\)/.test(cancelFn));
+  assert.ok(cancelFn.indexOf('postInvoiceCancellation') < cancelFn.indexOf("'COMMIT'"));
+});
+
 check('registerJournalSource blocks a second post for the same source', () => {
   const posted = new Set();
   const first = registerJournalSource(posted, 'credit_note', 'note-1');
