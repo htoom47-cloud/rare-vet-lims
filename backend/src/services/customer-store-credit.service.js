@@ -7,6 +7,7 @@ const { AppError } = require('../middleware/errorHandler');
 const env = require('../config/env');
 const { uuidv4 } = require('../utils/uuid');
 const { toHalalas, fromHalalas } = require('../utils/money');
+const { reversalExceedsWallet } = require('../utils/store-credit-journal');
 const { labDay } = require('../utils/accounting-time');
 const { assertDayOpen } = require('./daily-closing.service');
 const ledger = require('./ledger.service');
@@ -193,11 +194,134 @@ const applyOnPayment = async (client, {
   };
 };
 
+const assertSystemAdmin = (user) => {
+  if (!user || user.role_name !== 'admin') {
+    throw new AppError('Admin access required', 403, 'FORBIDDEN');
+  }
+};
+
+/**
+ * Reverse one deposit in full. The deposit row and its journal stay.
+ * Wallet decreases by that deposit. A new reversal row posts Dr 2200 / Cr cash or bank.
+ * Refused when the signed-in user is not the system admin, the deposit was already
+ * reversed, or the deposit is larger than the remaining wallet.
+ */
+const reverseDeposit = async (customerId, entryId, data, user, req = null) => {
+  assertEnabled();
+  assertSystemAdmin(user);
+  const notes = String(data?.notes || '').trim();
+  if (notes.length < 3) {
+    throw new AppError('Notes are required (at least 3 characters)', 400, 'NOTES_REQUIRED');
+  }
+
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    await assertDayOpen(labDay(), client);
+
+    const existingH = await getBalanceHalalas(customerId, client);
+    const depositRes = await client.query(
+      `SELECT *
+       FROM customer_store_credit_entries
+       WHERE id = $1 AND customer_id = $2
+       FOR UPDATE`,
+      [entryId, customerId]
+    );
+    const deposit = depositRes.rows[0];
+    if (!deposit) throw new AppError('Store credit deposit not found', 404, 'NOT_FOUND');
+    if (deposit.entry_type !== 'deposit') {
+      throw new AppError('Only a store credit deposit can be reversed', 400, 'NOT_A_DEPOSIT');
+    }
+    if (!DEPOSIT_METHODS.has(deposit.method)) {
+      throw new AppError('Invalid deposit payment method', 400, 'INVALID_METHOD');
+    }
+
+    const already = await client.query(
+      `SELECT id FROM customer_store_credit_entries WHERE reverses_entry_id = $1 LIMIT 1`,
+      [deposit.id]
+    );
+    if (already.rows[0]) {
+      throw new AppError('This deposit has already been reversed', 409, 'ALREADY_REVERSED');
+    }
+
+    const amountHalalas = toHalalas(deposit.amount);
+    if (amountHalalas <= 0) {
+      throw new AppError('Invalid store credit amount', 400, 'INVALID_AMOUNT');
+    }
+    if (reversalExceedsWallet(fromHalalas(amountHalalas), fromHalalas(existingH))) {
+      throw new AppError(
+        'Reversal exceeds the remaining customer credit balance',
+        400,
+        'REVERSAL_EXCEEDS_BALANCE'
+      );
+    }
+    const nextH = existingH - amountHalalas;
+    const amount = fromHalalas(amountHalalas);
+
+    const reversalId = uuidv4();
+    const insert = await client.query(
+      `INSERT INTO customer_store_credit_entries
+         (id, customer_id, entry_type, amount, method, notes, created_by, reverses_entry_id)
+       VALUES ($1,$2,'reversal',$3,$4,$5,$6,$7)
+       RETURNING *`,
+      [reversalId, customerId, amount, deposit.method, notes, user.id, deposit.id]
+    );
+    const entry = insert.rows[0];
+
+    await client.query(
+      `UPDATE customers
+       SET store_credit_balance = $1, updated_at = NOW()
+       WHERE id = $2`,
+      [fromHalalas(nextH), customerId]
+    );
+
+    await ledger.postStoreCreditDepositReversal(entry, user.id, client);
+
+    await logBillingAudit({
+      userId: user.id,
+      action: 'store_credit_deposit_reversal',
+      entityType: 'customer_store_credit',
+      entityId: entry.id,
+      oldValues: {
+        deposit_id: deposit.id,
+        balance_before: fromHalalas(existingH),
+      },
+      newValues: {
+        customer_id: customerId,
+        amount,
+        method: deposit.method,
+        reverses_entry_id: deposit.id,
+        balance_after: fromHalalas(nextH),
+        notes,
+      },
+      req,
+      client,
+      required: true,
+    });
+
+    await client.query('COMMIT');
+    return {
+      entry,
+      reversed_entry_id: deposit.id,
+      store_credit_balance: fromHalalas(nextH),
+    };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    if (err.code === '23505' && (!err.constraint || String(err.constraint).includes('store_credit'))) {
+      throw new AppError('This deposit has already been reversed', 409, 'ALREADY_REVERSED');
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
   assertEnabled,
   getBalance,
   listEntries,
   deposit,
   applyOnPayment,
+  reverseDeposit,
   DEPOSIT_METHODS,
 };

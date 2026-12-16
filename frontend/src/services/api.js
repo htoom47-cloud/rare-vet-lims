@@ -62,6 +62,7 @@ export const customersAPI = {
   storeCreditBalance: (id) => api.get(`/customers/${id}/store-credit`),
   storeCreditEntries: (id) => api.get(`/customers/${id}/store-credit/entries`),
   depositStoreCredit: (id, body) => api.post(`/customers/${id}/store-credit`, body),
+  reverseStoreCreditDeposit: (id, entryId, body) => api.post(`/customers/${id}/store-credit/${entryId}/reverse`, body),
 };
 
 /** Hatif WhatsApp (feature-flagged; no-op until HATIF_WHATSAPP_ENABLED=true) */

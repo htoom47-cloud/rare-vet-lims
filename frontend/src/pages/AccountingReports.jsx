@@ -760,7 +760,12 @@ export default function AccountingReports() {
               </div>
               <ReportTable
                 headers={[t('billing.invoice'), t('customers.fullName'), t('billing.paymentMethod'), t('billing.amount')]}
-                rows={collections.payments.map((p) => [p.invoice_number, p.customer_name, paymentMethodLabel(p.method), fmt(p.amount)])}
+                rows={collections.payments.map((p) => [
+                  p.kind === 'store_credit_deposit_reversal' ? t('customers.storeCreditReversal') : p.invoice_number,
+                  p.customer_name,
+                  paymentMethodLabel(p.method),
+                  fmt(p.amount),
+                ])}
                 empty={t('accounting.noData')}
               />
               {(collections.refunds || []).length > 0 && (
