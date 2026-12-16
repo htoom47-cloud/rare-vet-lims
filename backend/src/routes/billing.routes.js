@@ -130,6 +130,17 @@ router.get('/reports/operations', authorize(PERMISSIONS.BILLING_VIEW), async (re
   } catch (err) { next(err); }
 });
 
+router.get('/reports/customer-dossier', authorize(PERMISSIONS.BILLING_VIEW), async (req, res, next) => {
+  try {
+    const data = await opsReports.getCustomerDossierReport(
+      req.query.customer_id,
+      req.query.from,
+      req.query.to
+    );
+    res.json({ success: true, data });
+  } catch (err) { next(err); }
+});
+
 router.get('/invoice-settings', authorize(PERMISSIONS.BILLING_VIEW), async (req, res, next) => {
   try {
     const data = await invoiceSettingsService.getInvoiceSettings();

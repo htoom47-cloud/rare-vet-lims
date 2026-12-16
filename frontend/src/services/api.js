@@ -457,6 +457,7 @@ export const billingAPI = {
   revenueReport: (params) => api.get('/billing/reports/revenue', { params }),
   monthlyReport: (params) => api.get('/billing/reports/monthly', { params }),
   operationsReport: (params) => api.get('/billing/reports/operations', { params }),
+  customerDossierReport: (params) => api.get('/billing/reports/customer-dossier', { params }),
   journalReport: (params) => api.get('/billing/reports/journal', { params }),
   customerStatement: (customerId) => api.get(`/billing/customers/${customerId}/statement`),
   invoiceSettings: () => api.get('/billing/invoice-settings'),

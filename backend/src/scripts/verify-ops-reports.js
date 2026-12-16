@@ -63,11 +63,14 @@ assert.strictEqual(filterServiceRows(grouped, { type: 'field_visit' }).length, 1
 const serviceSrc = fs.readFileSync(path.join(__dirname, '../services/ops-reports.service.js'), 'utf8');
 assert.ok(!/\b(INSERT|UPDATE|DELETE|ALTER)\b/.test(serviceSrc));
 assert.ok(serviceSrc.includes('getOperationsReport'));
+assert.ok(serviceSrc.includes('getCustomerDossierReport'));
 assert.ok(serviceSrc.includes('getRevenueSummary'));
 
 const routesSrc = fs.readFileSync(path.join(__dirname, '../routes/billing.routes.js'), 'utf8');
 assert.ok(/router\.get\('\/reports\/operations'/.test(routesSrc));
 assert.ok(/opsReports\.getOperationsReport/.test(routesSrc));
+assert.ok(/router\.get\('\/reports\/customer-dossier'/.test(routesSrc));
+assert.ok(/opsReports\.getCustomerDossierReport/.test(routesSrc));
 
 const appSrc = fs.readFileSync(path.join(__dirname, '../../../frontend/src/App.jsx'), 'utf8');
 assert.ok(appSrc.includes('ops-reports'));
@@ -77,6 +80,9 @@ const pageSrc = fs.readFileSync(path.join(__dirname, '../../../frontend/src/page
 const printSrc = fs.readFileSync(path.join(__dirname, '../../../frontend/src/utils/opsSalesReportPrint.js'), 'utf8');
 assert.ok(pageSrc.includes('printOpsSalesReport'));
 assert.ok(pageSrc.includes('printMonthlySales'));
+assert.ok(pageSrc.includes('customerDossierReport'));
+assert.ok(pageSrc.includes('printCustomerDossierReport'));
+assert.ok(printSrc.includes('printCustomerDossierReport'));
 assert.ok(printSrc.includes('window.print'));
 assert.ok(printSrc.includes("window.open('about:blank'"));
 assert.ok(!/window\.open\([^)]*noopener/.test(printSrc));
