@@ -129,7 +129,8 @@ const renderStatementPdf = async (view, { customerName = '' } = {}) => {
     const foot = 768;
     doc.moveTo(LEFT, foot).lineTo(LEFT + WIDTH, foot).lineWidth(0.6).strokeColor(GOLD).stroke();
     en(doc, `VAT No: ${lab.vatNumber || ''}`, LEFT, foot + 6, 250, { size: 7, color: INK });
-    drawArabic(doc, `الرقم الضريبي: ${lab.vatNumber || ''}`, LEFT + 260, foot + 6, WIDTH - 260, { size: 7, color: INK });
+    drawArabic(doc, 'الرقم الضريبي:', LEFT + WIDTH - 92, foot + 6, 92, { size: 7, color: INK });
+    en(doc, String(lab.vatNumber || ''), LEFT + 260, foot + 6, WIDTH - 260 - 96, { size: 7, color: INK, align: 'right' });
     en(doc, `${lab.phone || ''}  |  ${lab.email || ''}`, LEFT, foot + 18, 320, { size: 7, color: INK });
     en(doc, lab.address || 'Kingdom of Saudi Arabia', LEFT, foot + 30, 250, { size: 7, color: INK });
     drawArabic(doc, 'المملكة العربية السعودية', LEFT + 260, foot + 30, WIDTH - 260, { size: 7, color: INK });
@@ -184,19 +185,29 @@ const renderStatementPdf = async (view, { customerName = '' } = {}) => {
       samples: row.samples === '' || row.samples == null ? '' : String(row.samples),
       debit: Number(row.debit) ? sar(row.debit) : '',
       credit: Number(row.credit) ? sar(row.credit) : '',
-      balance: `${sar(Math.abs(row.balance || 0))} ${sideAr(row.side)}`,
     };
     let x = LEFT;
     for (const column of COLUMNS) {
-      const value = cells[column.key];
-      if (column.key === 'description' || column.key === 'balance') {
-        drawArabic(doc, value, x + 2, y + 3, column.w - 4, {
+      if (column.key === 'balance') {
+        const sideW = 30;
+        en(doc, sar(Math.abs(row.balance || 0)), x + 2, y + 3, column.w - sideW - 4, {
+          size: 7,
+          color: INK,
+          align: 'right',
+        });
+        drawArabic(doc, sideAr(row.side), x + column.w - sideW - 2, y + 3, sideW, {
+          size: 7,
+          color: INK,
+          align: 'right',
+        });
+      } else if (column.key === 'description') {
+        drawArabic(doc, cells.description, x + 2, y + 3, column.w - 4, {
           size: 7,
           color: INK,
           align: 'right',
         });
       } else {
-        en(doc, value, x + 2, y + 3, column.w - 4, { size: 7, color: INK, align: 'center' });
+        en(doc, cells[column.key], x + 2, y + 3, column.w - 4, { size: 7, color: INK, align: 'center' });
       }
       x += column.w;
     }

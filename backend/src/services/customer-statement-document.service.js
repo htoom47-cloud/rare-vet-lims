@@ -134,13 +134,11 @@ const assembleStatementDocument = (facts, period = null, options = {}) => {
     current.debit += cents(invoice.total);
     charges.set(day, current);
   }
-  for (const [day, count] of Object.entries(samplesByDay)) {
-    if (!charges.has(day) && count > 0) charges.set(day, { debit: 0, samples: count });
-  }
 
   const movements = [];
   for (const [day, row] of charges) {
-    if (!row.debit && !row.samples) continue;
+    // A sample day with no invoice amount is not a settled charge.
+    if (!row.debit) continue;
     movements.push({
       at: `${day}T00:00:00+03:00`,
       sort: 0,

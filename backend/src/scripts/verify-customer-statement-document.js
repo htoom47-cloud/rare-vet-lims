@@ -126,6 +126,23 @@ const cash = assembleStatementDocument({
 assert.strictEqual(cash.summary.receipts, 50);
 assert.strictEqual(cash.rows.find((row) => row.kind === 'receipt').description, 'سداد نقدي');
 
+const orphanSamples = assembleStatementDocument({
+  customer: facts.customer,
+  invoices: [{ created_at: '2026-10-03T09:00:00+03:00', total: 100.06, invoice_number: 'INV-1' }],
+  payments: [{ created_at: '2026-08-04T06:13:00Z', amount: 0.01, method: 'cash' }],
+  deposits: [],
+  creditNotes: [],
+  refunds: [],
+  samplesByDay: { '2026-07-11': 2, '2026-10-03': 0 },
+  official: facts.official,
+}, null, { issuedOn: '2026-12-16' });
+assert.ok(!orphanSamples.rows.some((row) => row.kind === 'charge' && !row.debit));
+assert.ok(!orphanSamples.rows.some((row) => row.date === '11/07/2026'));
+assert.strictEqual(orphanSamples.rows.filter((row) => row.kind === 'charge').length, 1);
+assert.strictEqual(orphanSamples.rows.find((row) => row.kind === 'charge').debit, 100.06);
+assert.strictEqual(orphanSamples.summary.samples, 2);
+assert.strictEqual(orphanSamples.summary.charges, 100.06);
+
 assert.strictEqual(ownCustomerId(['a'], ''), 'a');
 assert.strictEqual(ownCustomerId(['a', 'b'], ''), null);
 assert.strictEqual(ownCustomerId(['a', 'b'], 'b'), 'b');
