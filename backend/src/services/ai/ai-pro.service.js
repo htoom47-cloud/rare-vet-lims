@@ -161,6 +161,11 @@ const analyzeSample = async (sampleId, userId, { language = 'ar', force = false 
   };
 };
 
+const getSampleContext = async (sampleId) => {
+  await requireProEnabled();
+  return buildSampleContext(sampleId);
+};
+
 const listAnalysesForSample = async (sampleId) => {
   const result = await query(
     `SELECT id, sample_id, language, model, clinical_summary, abnormal_findings,
@@ -185,6 +190,43 @@ const createConversation = async ({ userId, sampleId = null, title = null, langu
     [id, userId, sampleId, title || 'RareVet AI Pro', language]
   );
   return { id, channel: 'pro', user_id: userId, sample_id: sampleId, title, language };
+};
+
+const updateConversation = async (id, userId, { title, sampleId } = {}) => {
+  const sets = [];
+  const params = [];
+  if (title !== undefined) {
+    const next = String(title || '').trim().slice(0, 160);
+    if (!next) throw new AppError('Title required', 400, 'VALIDATION_ERROR');
+    params.push(next);
+    sets.push(`title = $${params.length}`);
+  }
+  if (sampleId !== undefined) {
+    params.push(sampleId || null);
+    sets.push(`sample_id = $${params.length}`);
+  }
+  if (!sets.length) throw new AppError('Nothing to update', 400, 'VALIDATION_ERROR');
+  params.push(id, userId);
+  const result = await query(
+    `UPDATE ai_conversations
+     SET ${sets.join(', ')}, updated_at = NOW()
+     WHERE id = $${params.length - 1} AND channel = 'pro' AND user_id = $${params.length}
+     RETURNING id, title, sample_id, language, created_at, updated_at`,
+    params
+  );
+  if (!result.rows[0]) throw new AppError('Conversation not found', 404, 'NOT_FOUND');
+  return result.rows[0];
+};
+
+const deleteConversation = async (id, userId) => {
+  const result = await query(
+    `DELETE FROM ai_conversations
+     WHERE id = $1 AND channel = 'pro' AND user_id = $2
+     RETURNING id`,
+    [id, userId]
+  );
+  if (!result.rows[0]) throw new AppError('Conversation not found', 404, 'NOT_FOUND');
+  return { id: result.rows[0].id };
 };
 
 const listConversations = async (userId) => {
@@ -411,8 +453,11 @@ const chatStream = async function* (conversationId, userId, message, { language 
 module.exports = {
   requireProEnabled,
   analyzeSample,
+  getSampleContext,
   listAnalysesForSample,
   createConversation,
+  updateConversation,
+  deleteConversation,
   listConversations,
   getMessages,
   chat,

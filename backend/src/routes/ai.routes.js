@@ -194,6 +194,18 @@ router.post(
 );
 
 router.get(
+  '/pro/samples/:sampleId/context',
+  requireEnvPro,
+  authorize(PERMISSIONS.AI_PRO_USE),
+  async (req, res, next) => {
+    try {
+      const data = await proService.getSampleContext(req.params.sampleId);
+      res.json({ success: true, data });
+    } catch (err) { next(err); }
+  }
+);
+
+router.get(
   '/pro/samples/:sampleId/analyses',
   requireEnvPro,
   authorize(PERMISSIONS.AI_PRO_USE),
@@ -221,6 +233,23 @@ router.post('/pro/conversations', requireEnvPro, authorize(PERMISSIONS.AI_PRO_US
       language: req.body?.language || req.user.language || 'ar',
     });
     res.status(201).json({ success: true, data });
+  } catch (err) { next(err); }
+});
+
+router.patch('/pro/conversations/:id', requireEnvPro, authorize(PERMISSIONS.AI_PRO_USE), async (req, res, next) => {
+  try {
+    const patch = {};
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'title')) patch.title = req.body.title;
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'sample_id')) patch.sampleId = req.body.sample_id;
+    const data = await proService.updateConversation(req.params.id, req.user.id, patch);
+    res.json({ success: true, data });
+  } catch (err) { next(err); }
+});
+
+router.delete('/pro/conversations/:id', requireEnvPro, authorize(PERMISSIONS.AI_PRO_USE), async (req, res, next) => {
+  try {
+    const data = await proService.deleteConversation(req.params.id, req.user.id);
+    res.json({ success: true, data });
   } catch (err) { next(err); }
 });
 
