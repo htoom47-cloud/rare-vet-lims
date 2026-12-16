@@ -10,6 +10,7 @@ import {
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { speciesLabel } from '../utils/speciesLabels';
+import KahilanRichAnswer from '../components/ai/KahilanRichAnswer';
 
 const GOLD = 'text-[#C9A86A]';
 const BROWN_BTN = 'inline-flex items-center justify-center gap-2 rounded-xl bg-[#5B3A29] px-4 py-2.5 text-sm font-medium text-[#F7F5F2] shadow-sm transition hover:bg-[#4a3122] disabled:cursor-not-allowed disabled:opacity-50';
@@ -416,13 +417,11 @@ export default function AiPro() {
     }
   };
 
-  const send = async (event) => {
-    event.preventDefault();
-    const typed = draft.trim();
-    if ((!typed && !files.length) || sending) return;
+  const submitChat = async (typed, attached = []) => {
+    if ((!typed && !attached.length) || sending) return;
     setSending(true);
     try {
-      const note = files.length ? await attachmentText(files, isAr) : '';
+      const note = attached.length ? await attachmentText(attached, isAr) : '';
       const message = [typed, note].filter(Boolean).join('\n\n');
       let id = activeId;
       if (!id) {
@@ -447,6 +446,11 @@ export default function AiPro() {
     } finally {
       setSending(false);
     }
+  };
+
+  const send = (event) => {
+    event.preventDefault();
+    return submitChat(draft.trim(), files);
   };
 
   if (!enabled) {
@@ -734,18 +738,21 @@ export default function AiPro() {
           </section>
 
           <div className="mt-auto rounded-2xl border border-[#E7E0D6] bg-white p-3 shadow-sm dark:border-border dark:bg-card">
-            <div className="mb-3 max-h-48 space-y-2 overflow-y-auto">
+            <div className={`mb-3 space-y-2 overflow-y-auto ${messages.some((row) => row.structured_json?.statement) ? 'max-h-[28rem]' : 'max-h-48'}`}>
               {loadingChat && <p className="text-sm text-muted-foreground">{t('rarevetAi.processing')}</p>}
               {messages.map((row) => (
                 <div
                   key={row.id}
-                  className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${
+                  className={`rounded-xl px-3 py-2 text-sm ${
                     row.role === 'user'
-                      ? 'ms-8 bg-[#5B3A29] text-[#F7F5F2]'
+                      ? 'ms-8 whitespace-pre-wrap bg-[#5B3A29] text-[#F7F5F2]'
                       : 'me-8 bg-[#F7F5F2] text-foreground dark:bg-muted'
                   }`}
                 >
-                  {row.content}
+                  <p className="whitespace-pre-wrap">{row.content}</p>
+                  {row.role === 'assistant' && (
+                    <KahilanRichAnswer data={row.structured_json} onChoose={(text) => submitChat(text)} />
+                  )}
                 </div>
               ))}
             </div>

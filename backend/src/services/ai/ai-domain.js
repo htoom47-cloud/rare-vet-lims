@@ -58,7 +58,36 @@ const NAME_STOP = new Set([
   'العميل', 'عميل', 'بيانات', 'اللي', 'التي', 'جاها', 'جاءه', 'جاءها', 'عند', 'لدي',
   'له', 'لها', 'من', 'في', 'عن', 'هذا', 'هذه', 'على', 'الى', 'إلى', 'ما', 'هو', 'هي',
   'باسم', 'اسم', 'العملاء', 'عملاء', 'the', 'for', 'customer', 'client', 'samples', 'sample',
+  'اعطني', 'أعطني', 'عطني', 'ابغى', 'أبغى', 'ابي', 'أبي', 'ورني', 'طلع',
+  'كشف', 'حساب', 'الحساب', 'حسابه', 'حسابها', 'رصيد', 'الرصيد', 'رصيده', 'رصيدها',
+  'مستحق', 'المستحق', 'فواتير', 'الفواتير', 'فواتيره', 'فاتورة', 'الفاتورة',
+  'مدفوع', 'مسدد', 'مسددة', 'غير', 'اشعار', 'إشعار', 'دائن', 'تسوية', 'تسويات',
+  'تقارير', 'التقارير', 'تقاريره', 'تقاريرها', 'تقرير', 'حيوانات', 'حيواناته', 'حيوان',
+  'نتائج', 'النتائج', 'نتائجه', 'عيناته', 'عيناتها', 'اليوم', 'الشهر', 'الاسبوع', 'الأسبوع',
+  'لو', 'سمحت', 'فضلا', 'حق', 'عليه', 'عليها', 'وش', 'ابحث', 'بحث',
 ]);
+
+const ACCOUNT_RE = /كشف\s*حساب|رصيد|مستحق|فواتير|فاتور|مدفوع|مسدد|اشعار|إشعار|تسوي|كم\s+عليه|وش\s+حساب|ابغى\s+كشف|أبغى\s+كشف|عطني\s+كشف|اعطني\s+كشف|أعطني\s+كشف/;
+const POSSESSIVE_RE = /عيناته|عيناتها|تقاريره|تقاريرها|حيواناته|حيواناتها|نتائجه|نتائجها|فواتيره|فواتيرها|رصيده|رصيدها|حسابه|حسابها|كشف\s*حسابه|بياناته|بياناتها/;
+const MUTATION_RE = /(?:^|\s)(?:عدل|عدّل|احذف|أضف|اضف|سجل|غيّر|غير)\s+(?:ال)?(?:رصيد|فاتور|قيد|حساب|دفع)|سجل\s+دفع|تعديل\s+(?:ال)?(?:رصيد|فاتور|قيد)|delete\s+invoice|update\s+balance/i;
+const CHOICE_RE = /^(?:[1-8]|الاول|الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن)$/;
+
+const mentionsCustomer = (text) => /عميل|customer|عيناته|تقاريره|حسابه|رصيده|حيواناته|نتائجه|فواتيره/.test(String(text || ''));
+
+/** Staff lookup that must be answered from the database, never by the model. */
+const isStaffLookup = (text) => {
+  const t = String(text || '');
+  if (!mentionsCustomer(t) && (OPS_TODAY_SAMPLES_RE.test(t) || OPS_PENDING_REPORTS_RE.test(t))) return false;
+  if (PRICE_RE.test(t) && !/رصيد|حساب|فاتور|مستحق/.test(t)) return false;
+  if (REF_RE.test(t)) return false;
+  if (ACCOUNT_RE.test(t) || POSSESSIVE_RE.test(t) || CUSTOMER_SAMPLES_RE.test(t)) return true;
+  if (/(?:ابحث|بحث)\s+عن\s+(?:ال)?عميل/.test(t)) return true;
+  if (/(?:ال)?عميل|customer/i.test(t) && /عينات|تقارير|نتائج|حيوان|فاتور|رصيد|حساب|بيانات|كشف/.test(t)) return true;
+  return false;
+};
+
+const isAccountMutation = (text) => MUTATION_RE.test(String(text || ''));
+const isChoice = (text) => CHOICE_RE.test(String(text || '').trim());
 
 const sampleCodeFromText = (text) => {
   const m = String(text || '').match(/\b(SMP-[A-Z0-9-]+|BC-[A-Z0-9-]+)\b/i);
@@ -116,9 +145,12 @@ const classifyIntent = (text, { channel = 'pro' } = {}) => {
   if (/\b(interpret|explain|analyze|analysis|differential)\b|فسر|تفسير|حلّل|تحليل|تلخيص/i.test(t)) {
     return 'interpret';
   }
-  if (OPS_TODAY_SAMPLES_RE.test(t)) return channel === 'pro' ? 'ops_today_samples' : 'out_of_scope';
-  if (OPS_PENDING_REPORTS_RE.test(t)) return channel === 'pro' ? 'ops_pending_reports' : 'out_of_scope';
+  if (!mentionsCustomer(t) && OPS_TODAY_SAMPLES_RE.test(t)) return channel === 'pro' ? 'ops_today_samples' : 'out_of_scope';
+  if (!mentionsCustomer(t) && OPS_PENDING_REPORTS_RE.test(t)) return channel === 'pro' ? 'ops_pending_reports' : 'out_of_scope';
   if (channel === 'pro' && CUSTOMER_SAMPLES_RE.test(t)) return 'customer_samples';
+  if (channel !== 'pro' && (isStaffLookup(t) || isAccountMutation(t))) return 'out_of_scope';
+  if (channel === 'pro' && isAccountMutation(t)) return 'staff_forbidden';
+  if (channel === 'pro' && isStaffLookup(t)) return 'staff_lookup';
   if (STATUS_RE.test(t) || (sampleCodeFromText(t) && !LAB_HINT_RE.test(t))) return 'sample_status';
   if (LAB_HINT_RE.test(t) || channel === 'pro') return 'interpret';
   // Client with no lab hint → out of scope
@@ -148,4 +180,7 @@ module.exports = {
   extractCustomerName,
   extractTestQuery,
   normalizeArabic,
+  isStaffLookup,
+  isAccountMutation,
+  isChoice,
 };
