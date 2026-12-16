@@ -11,7 +11,7 @@ const { buildSampleContext } = require('./ai-sample-context.service');
 const { searchKnowledge, formatSources } = require('./ai-rag.service');
 const { logAiAudit } = require('./ai-audit.service');
 const { tryDirectAnswer } = require('./ai-intent-router.service');
-const { msgFor } = require('./ai-domain');
+const { msgFor, isStaffLookup, isAccountMutation, isChoice } = require('./ai-domain');
 
 const requireProEnabled = async () => {
   if (!env.features.rarevetAiPro) {
@@ -29,14 +29,30 @@ const hashContext = (obj) => crypto
   .update(JSON.stringify(obj))
   .digest('hex');
 
+const structuredPayload = (sources, structured) => {
+  const payload = {};
+  if (sources?.length) payload.sources = sources;
+  if (structured && typeof structured === 'object') Object.assign(payload, structured);
+  return Object.keys(payload).length ? payload : null;
+};
+
+const historyForModel = (rows) => rows.map((row) => {
+  const hide = row.role === 'assistant'
+    ? !!row.structured_json?.lookup
+    : (isStaffLookup(row.content) || isAccountMutation(row.content) || isChoice(row.content));
+  if (hide) return `${row.role}: [answered from the laboratory database]`;
+  return `${row.role}: ${String(row.content).slice(0, 1500)}`;
+}).join('\n');
+
 const persistAssistant = async ({
-  conversationId, content, promptTokens = 0, completionTokens = 0, sources = null,
+  conversationId, content, promptTokens = 0, completionTokens = 0, sources = null, structured = null,
 }) => {
   const msgId = uuidv4();
+  const payload = structuredPayload(sources, structured);
   await query(
     `INSERT INTO ai_messages (id, conversation_id, role, content, prompt_tokens, completion_tokens, structured_json)
      VALUES ($1, $2, 'assistant', $3, $4, $5, $6)`,
-    [msgId, conversationId, content, promptTokens, completionTokens, sources ? JSON.stringify({ sources }) : null]
+    [msgId, conversationId, content, promptTokens, completionTokens, payload ? JSON.stringify(payload) : null]
   );
   await query(`UPDATE ai_conversations SET updated_at = NOW() WHERE id = $1`, [conversationId]);
   return msgId;
@@ -278,12 +294,15 @@ const chat = async (conversationId, userId, message, { language = 'ar', userPerm
     language,
     userPermissions,
     userRole,
+    conversationId,
+    userId,
   });
   if (direct?.handled) {
     const msgId = await persistAssistant({
       conversationId,
       content: direct.content,
       sources: direct.sources || [],
+      structured: direct.structured || null,
     });
     await logUsage({
       channel: 'pro', userId, conversationId,
@@ -302,6 +321,7 @@ const chat = async (conversationId, userId, message, { language = 'ar', userPerm
       model: null,
       via: direct.via,
       sources: direct.sources || [],
+      structured_json: structuredPayload(direct.sources, direct.structured),
     };
   }
 
@@ -324,14 +344,12 @@ const chat = async (conversationId, userId, message, { language = 'ar', userPerm
   }
 
   const history = await query(
-    `SELECT role, content FROM ai_messages
+    `SELECT role, content, structured_json FROM ai_messages
      WHERE conversation_id = $1 AND role IN ('user', 'assistant')
      ORDER BY created_at DESC LIMIT 8`,
     [conversationId]
   );
-  const historyText = history.rows.reverse()
-    .map((m) => `${m.role}: ${String(m.content).slice(0, 1500)}`)
-    .join('\n');
+  const historyText = historyForModel(history.rows.reverse());
 
   let result;
   try {
@@ -384,26 +402,39 @@ const chat = async (conversationId, userId, message, { language = 'ar', userPerm
 };
 
 const chatStream = async function* (conversationId, userId, message, { language = 'ar', userPermissions = [], userRole = null } = {}, req = null) {
+  await requireProEnabled();
+  const owned = await query(
+    `SELECT id FROM ai_conversations WHERE id = $1 AND channel = 'pro' AND user_id = $2`,
+    [conversationId, userId]
+  );
+  if (!owned.rows[0]) throw new AppError('Conversation not found', 404, 'NOT_FOUND');
   const direct = await tryDirectAnswer({
     text: message,
     channel: 'pro',
     language,
     userPermissions,
     userRole,
+    conversationId,
+    userId,
   });
   if (direct?.handled) {
-    const settingsOk = await requireProEnabled();
-    await assertWithinLimits({ channel: 'pro', userId });
-    const conv = await query(
-      `SELECT * FROM ai_conversations WHERE id = $1 AND channel = 'pro' AND user_id = $2`,
-      [conversationId, userId]
-    );
-    if (!conv.rows[0]) throw new AppError('Conversation not found', 404, 'NOT_FOUND');
     const text = String(message || '').trim().slice(0, 4000);
     await query(`INSERT INTO ai_messages (conversation_id, role, content) VALUES ($1, 'user', $2)`, [conversationId, text]);
-    const msgId = await persistAssistant({ conversationId, content: direct.content, sources: direct.sources || [] });
+    const msgId = await persistAssistant({
+      conversationId,
+      content: direct.content,
+      sources: direct.sources || [],
+      structured: direct.structured || null,
+    });
     yield { type: 'delta', text: direct.content };
-    yield { type: 'done', id: msgId, text: direct.content, model: null, via: direct.via };
+    yield {
+      type: 'done',
+      id: msgId,
+      text: direct.content,
+      model: null,
+      via: direct.via,
+      structured_json: structuredPayload(direct.sources, direct.structured),
+    };
     return;
   }
 

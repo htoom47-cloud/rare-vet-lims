@@ -14,6 +14,43 @@ const toolsPro = require('../services/ai/ai-tools-pro');
 const microscopyService = require('../services/ai/ai-microscopy.service');
 const { diskStorage, cleanupUploadFile } = require('../utils/upload-disk');
 const { query } = require('../config/database');
+const { getCustomerStatement } = require('../services/accounting.service');
+const { buildStatementView } = require('../services/ai/ai-statement-view');
+const { renderStatementPdf, renderStatementExcel } = require('../utils/customer-statement-export');
+
+const CUSTOMER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const sendCustomerStatementFile = async (req, res, next, format) => {
+  try {
+    await proService.requireProEnabled();
+    const role = req.user.role_name || req.user.role;
+    const perms = req.user.permissions || [];
+    if (role !== 'admin' && !perms.includes(PERMISSIONS.BILLING_VIEW)) {
+      throw new AppError('ليست لديك صلاحية عرض الحساب', 403, 'FORBIDDEN');
+    }
+    if (!CUSTOMER_UUID_RE.test(req.params.customerId || '')) {
+      throw new AppError('Customer not found', 404, 'NOT_FOUND');
+    }
+    const statement = await getCustomerStatement(req.params.customerId);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
+    const period = from || to ? { from, to, label: [from, to].filter(Boolean).join(' → ') } : null;
+    const view = buildStatementView(statement, period);
+    const customerName = statement.customer.full_name_ar || statement.customer.full_name || '';
+    if (format === 'pdf') {
+      const buffer = await renderStatementPdf(view, { customerName });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'attachment; filename="customer-statement.pdf"');
+      return res.send(buffer);
+    }
+    const buffer = renderStatementExcel(view, { customerName });
+    res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="customer-statement.xls"');
+    return res.send(buffer);
+  } catch (err) {
+    return next(err);
+  }
+};
 
 const kbUpload = multer({
   storage: diskStorage,
@@ -298,6 +335,14 @@ router.post('/pro/conversations/:id/messages/stream', requireEnvPro, authorize(P
     }
     res.end();
   } catch (err) { next(err); }
+});
+
+router.get('/pro/customers/:customerId/statement.pdf', requireEnvPro, authorize(PERMISSIONS.AI_PRO_USE), (req, res, next) => {
+  sendCustomerStatementFile(req, res, next, 'pdf');
+});
+
+router.get('/pro/customers/:customerId/statement.xls', requireEnvPro, authorize(PERMISSIONS.AI_PRO_USE), (req, res, next) => {
+  sendCustomerStatementFile(req, res, next, 'xls');
 });
 
 router.get(

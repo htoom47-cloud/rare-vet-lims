@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search, Route, Receipt, CreditCard, Pencil, Send, MessageCircle, Ban, Phone, Tent } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import DataTable from '../components/ui/DataTable';
 import Modal from '../components/ui/Modal';
@@ -33,6 +33,7 @@ const PAGE_SIZE = 20;
 
 export default function Customers() {
   const { t, i18n } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission, user } = useAuth();
   const canEdit = hasPermission('customers.update');
   const canSendReports = hasPermission('notifications.send_report');
@@ -182,6 +183,23 @@ export default function Customers() {
     setHatifMessage('');
     await loadReadyReports(customer.id);
   };
+
+  const openCustomerId = searchParams.get('id');
+  useEffect(() => {
+    if (!openCustomerId) return undefined;
+    let active = true;
+    viewProfile({ id: openCustomerId }).catch(() => {
+      if (active) toast.error(t('common.error'));
+    }).finally(() => {
+      if (!active) return;
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('id');
+        return next;
+      }, { replace: true });
+    });
+    return () => { active = false; };
+  }, [openCustomerId]);
 
   const renderDispatchStatus = (status) => {
     const meta = DISPATCH_STATUS_META[status] || DISPATCH_STATUS_META.none;
