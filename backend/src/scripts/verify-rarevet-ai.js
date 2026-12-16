@@ -1,5 +1,6 @@
 /**
- * RareVet AI wiring + safety (no live OpenAI calls).
+ * Portal client AI stays gated off. The staff assistant is gone.
+ * The lab statement PDF generator stays on billing and the portal.
  * Usage: node src/scripts/verify-rarevet-ai.js
  */
 const assert = require('assert');
@@ -8,121 +9,91 @@ const path = require('path');
 
 const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
 const root = (rel) => fs.readFileSync(path.join(__dirname, '../../..', rel), 'utf8');
+const rootExists = (rel) => fs.existsSync(path.join(__dirname, '../../..', rel));
+const exists = (rel) => fs.existsSync(path.join(__dirname, rel));
 
 const envSrc = read('../config/env.js');
 const staffSrc = read('../utils/staff-features.js');
 const permSrc = read('../utils/permissions.js');
-const migrateSrc = read('migrate.js');
 const routesIdx = read('../routes/index.js');
-const aiRoutes = read('../routes/ai.routes.js');
 const portalRoutes = read('../routes/portal.routes.js');
 const portalAi = read('../routes/portal-ai.routes.js');
-const engine = read('../services/ai/ai-engine.service.js');
-const pro = read('../services/ai/ai-pro.service.js');
+const billingRoutes = read('../routes/billing.routes.js');
 const client = read('../services/ai/ai-client.service.js');
-const toolsPro = read('../services/ai/ai-tools-pro.js');
-const toolsClient = read('../services/ai/ai-tools-client.js');
-const rag = read('../services/ai/ai-rag.service.js');
-const microscopy = read('../services/ai/ai-microscopy.service.js');
+const settings = read('../services/ai/ai-settings.service.js');
+const prompts = read('../services/ai/ai-prompts.js');
+const router = read('../services/ai/ai-intent-router.service.js');
+const statementPdf = read('../utils/customer-statement-export.js');
+const statementDoc = read('../services/customer-statement-document.service.js');
 const entitlements = read('../services/entitlements.service.js');
+const renderYaml = root('render.yaml');
 
-assert.ok(envSrc.includes("rarevetAiPro: process.env.RAREVET_AI_PRO_ENABLED === 'true'"));
+assert.ok(!envSrc.includes('rarevetAiPro'));
+assert.ok(!envSrc.includes('RAREVET_AI_PRO_ENABLED'));
 assert.ok(envSrc.includes("rarevetAiClient: process.env.RAREVET_AI_CLIENT_ENABLED === 'true'"));
-assert.ok(envSrc.includes("RAREVET_AI_PROVIDER || 'groq'"));
-assert.ok(envSrc.includes('GROQ_API_KEY') || envSrc.includes('groqApiKey'));
-assert.ok(!/rarevetAi:\s*\{[^}]*apiKey: String\(process\.env\.OPENAI_API_KEY/s.test(envSrc)
-  || envSrc.includes("provider: String(process.env.RAREVET_AI_PROVIDER"));
-assert.ok(staffSrc.includes('rarevetAiPro:'));
+assert.ok(!staffSrc.includes('rarevetAiPro'));
 assert.ok(staffSrc.includes('rarevetAiClient:'));
-assert.ok(permSrc.includes("AI_PRO_USE: 'ai.pro.use'"));
-assert.ok(permSrc.includes("AI_PRO_MANAGE: 'ai.pro.manage'"));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_settings'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_conversations'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_messages'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_analysis_reports'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_knowledge_base'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_usage_logs'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_feedback'));
-assert.ok(migrateSrc.includes('CREATE TABLE IF NOT EXISTS ai_audit_logs'));
-assert.ok(migrateSrc.includes('pro_enabled BOOLEAN NOT NULL DEFAULT false'));
-assert.ok(routesIdx.includes("router.use('/ai', aiRoutes)"));
+assert.ok(!permSrc.includes('ai.pro.use'));
+assert.ok(!permSrc.includes('ai.pro.manage'));
+assert.ok(!permSrc.includes('AI_PRO_USE'));
+assert.ok(!routesIdx.includes("router.use('/ai', aiRoutes)"));
+assert.ok(!routesIdx.includes('./ai.routes'));
+assert.ok(!exists('../routes/ai.routes.js'));
+assert.ok(!exists('../services/ai/ai-pro.service.js'));
+assert.ok(!exists('../services/ai/ai-agent.service.js'));
+assert.ok(!exists('../services/ai/ai-tool-registry.js'));
+assert.ok(!exists('../services/ai/ai-lims-query.service.js'));
 assert.ok(portalRoutes.includes("router.use('/ai', portalAiRoutes)"));
-assert.ok(aiRoutes.includes('AI_PRO_DISABLED') || aiRoutes.includes('rarevetAiPro'));
-assert.ok(aiRoutes.includes('/pro/tools/qc'));
-assert.ok(aiRoutes.includes('/pro/microscopy/assist'));
-assert.ok(/router\.post\('\/provider\/probe', requireEnvPro/.test(aiRoutes));
 assert.ok(portalAi.includes('AI_CLIENT_DISABLED'));
 assert.ok(portalAi.includes('/reports/:reportId/explain'));
-assert.ok(engine.includes('callGroq'));
-assert.ok(engine.includes('redactPayload'));
-assert.ok(!engine.includes('pollinations'));
-assert.ok(!engine.includes('generativelanguage.googleapis.com'));
-assert.ok(engine.includes('openai_required: false') || engine.includes('openai_used: false') || engine.includes('paid: false'));
-assert.ok(!engine.includes('console.log(apiKey)'));
-assert.ok(!engine.includes('api.openai.com'));
-assert.ok(pro.includes('analyzeSample'));
-assert.ok(pro.includes('suggested_report_comment') || migrateSrc.includes('suggested_report_comment'));
-assert.ok(client.includes('s.customer_id = ANY'));
-assert.ok(client.includes('No drug') || client.includes('drug'));
-assert.ok(client.includes('channel = \'client\''));
-assert.ok(pro.includes('channel = \'pro\''));
-assert.ok(!/\b(enterResults|validateResults|recordPayment)\b/.test(pro));
+assert.ok(client.includes("channel = 'client'"));
 assert.ok(!/\b(enterResults|validateResults|recordPayment)\b/.test(client));
-assert.ok(toolsPro.includes('getRecentQcSummary'));
-assert.ok(!/\b(INSERT INTO results|UPDATE result_values|recordPayment)\b/.test(toolsPro));
-assert.ok(toolsClient.includes('customer_id = ANY'));
-assert.ok(rag.includes('ai_knowledge_base'));
-assert.ok(rag.includes('is_approved') && (rag.includes('channel_scope') || rag.includes('scopes')));
-assert.ok(rag.includes('approveKnowledge'));
-assert.ok(microscopy.includes('Advisory only') || microscopy.includes('advisory'));
-assert.ok(!/\b(enterResults|validateResults)\b/.test(microscopy));
+assert.ok(settings.includes('pro_enabled: false'));
+assert.ok(settings.includes('AI_PRO_DISABLED'));
+assert.ok(settings.includes('!env.features.rarevetAiClient'));
+assert.ok(!settings.includes('rarevetAiPro'));
+assert.ok(!prompts.includes('RareVet AI Pro'));
+assert.ok(prompts.includes('RareVet AI Client'));
+assert.ok(!router.includes('ai-lims-query'));
+assert.ok(!router.includes('ai-agent.service'));
+assert.ok(!router.includes("channel = 'pro'"));
 assert.ok(entitlements.includes('rarevetAiClient:'));
+assert.ok(!renderYaml.includes('RAREVET_AI_PRO_ENABLED'));
+assert.ok(renderYaml.includes('RAREVET_AI_CLIENT_ENABLED'));
+assert.ok(/RAREVET_AI_CLIENT_ENABLED[\s\S]{0,80}value: "false"/.test(renderYaml));
 
-const feApi = root('frontend/src/services/api.js');
-assert.ok(feApi.includes('rarevetAi') || feApi.includes('/ai/'), 'staff api should expose AI client');
-assert.ok(feApi.includes('/ai/pro/samples/'), 'sample analyze endpoint wired');
+assert.ok(billingRoutes.includes('statement.pdf'));
+assert.ok(billingRoutes.includes('renderStatementPdf'));
+assert.ok(portalRoutes.includes('statement.pdf'));
+assert.ok(portalRoutes.includes('renderStatementPdf'));
+assert.ok(statementPdf.includes('renderStatementPdf'));
+assert.ok(statementPdf.includes("size: 'A4'"));
+assert.ok(statementDoc.includes('loadStatementDocument'));
+assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP)\b/.test(statementDoc));
 
 const feApp = root('frontend/src/App.jsx');
-assert.ok(feApp.includes('ai-pro'));
-assert.ok(feApp.includes('ai-management'));
-
+const feLayout = root('frontend/src/components/layout/Layout.jsx');
 const feSidebar = root('frontend/src/components/layout/Sidebar.jsx');
-assert.ok(feSidebar.includes('rarevetAiPro'));
-
-const fePanel = root('frontend/src/components/ai/AiAnalysisPanel.jsx');
-assert.ok(fePanel.includes('ai_interpretation'));
-assert.ok(fePanel.includes('updateNotes'));
+const feApi = root('frontend/src/services/api.js');
+const feSamples = root('frontend/src/pages/Samples.jsx');
+assert.ok(!feApp.includes('ai-pro'));
+assert.ok(!feApp.includes('AiPro'));
+assert.ok(!feApp.includes('AiManagement'));
+assert.ok(!feLayout.includes('Kahilan'));
+assert.ok(!feSidebar.includes('rarevetAiPro'));
+assert.ok(!feSidebar.includes('ai-pro'));
+assert.ok(!feApi.includes('rarevetAiAPI'));
+assert.ok(!feApi.includes('/ai/pro/'));
+assert.ok(feApi.includes('/billing/customers/'));
+assert.ok(feApi.includes('statement.pdf'));
+assert.ok(!feSamples.includes('AiAnalysisPanel'));
+assert.ok(!rootExists('frontend/src/components/ai/KahilanAssistant.jsx'));
+assert.ok(!rootExists('frontend/src/pages/AiPro.jsx'));
+assert.ok(!rootExists('frontend/public/kahilan-badge.png'));
 
 const portalApi = root('frontend-portal/src/services/portalApi.js');
-assert.ok(portalApi.includes('portalAiAPI') || portalApi.includes('/ai/'));
-
 const portalApp = root('frontend-portal/src/App.jsx');
-assert.ok(portalApp.includes('PortalAiClient') || portalApp.includes('/ai'));
+assert.ok(portalApi.includes('portalAiAPI') || portalApi.includes('/ai/'));
+assert.ok(portalApp.includes('PortalAiClient'));
 
-const portalReport = root('frontend-portal/src/pages/LaboratoryReport.jsx');
-assert.ok(portalReport.includes('rarevetAiClient') || portalReport.includes('explainButton'));
-
-const registry = read('../services/ai/ai-tool-registry.js');
-const agentSvc = read('../services/ai/ai-agent.service.js');
-const agentPlan = read('../services/ai/ai-agent-plan.js');
-for (const name of [
-  'searchCustomers', 'getCustomerSummary', 'getCustomerSamples', 'countCustomerSamples',
-  'getCustomerAnimals', 'getCustomerBalance', 'getCustomerStatement', 'getCustomerInvoices',
-  'getCustomerPayments', 'getSampleResults', 'compareAnimalResults', 'getDashboardStatistics',
-  'getPendingReports', 'getTestPrice', 'getInventorySummary', 'getDeviceStatus',
-  'getQualityControlStatus', 'getRevenueSummary',
-]) {
-  assert.ok(agentPlan.includes(`'${name}'`), name);
-  assert.ok(registry.includes(`${name}:`) || registry.includes(`${name},`), name);
-}
-assert.ok(agentSvc.includes('redactQuestion'));
-assert.ok(agentSvc.includes('createResponse'));
-assert.ok(agentSvc.includes('getCustomerStatement') || registry.includes('getCustomerStatement'));
-assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP)\b/.test(registry));
-assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP)\b/.test(agentSvc));
-assert.ok(pro.includes('extractCustomerName'));
-const rich = root('frontend/src/components/ai/KahilanRichAnswer.jsx');
-assert.ok(rich.includes('data?.cards'));
-assert.ok(rich.includes('data?.chart'));
-
-console.log('rarevet ai wiring ok (flags default off; read-only tools; ownership isolation checks)');
+console.log('staff assistant removed; portal client stays off; statement PDF generator remains');

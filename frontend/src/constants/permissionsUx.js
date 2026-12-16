@@ -108,9 +108,6 @@ export const CODE_TO_UX_GROUP = {
 
   'data.trash.view': 'trash',
   'data.trash.manage': 'trash',
-
-  'ai.pro.use': 'system',
-  'ai.pro.manage': 'system',
 };
 
 /** High-risk permissions — warning on enable */
@@ -147,7 +144,6 @@ export const SENSITIVE_PERMISSION_CODES = new Set([
   'purchases.post',
   'data.trash.manage',
   'dashboard.admin',
-  'ai.pro.manage',
 ]);
 
 /**
@@ -185,7 +181,6 @@ export const ROLE_PERMISSION_PRESETS = {
     'results.view', 'results.validate', 'results.edit', 'results.unvalidate',
     'reports.view', 'reports.generate',
     'reference_ranges.manage',
-    'ai.pro.use',
   ],
   accountant: [
     'dashboard.view', 'dashboard.admin',
@@ -210,7 +205,6 @@ export const ROLE_PERMISSION_PRESETS = {
     'results.view', 'results.validate', 'results.edit', 'results.unvalidate',
     'reports.view', 'reports.generate',
     'quality.view',
-    'ai.pro.use',
   ],
   manager: [
     'dashboard.view', 'dashboard.admin',
@@ -234,7 +228,6 @@ export const ROLE_PERMISSION_PRESETS = {
     'devices.view', 'devices.manage',
     'reference_ranges.manage',
     'data.trash.view', 'data.trash.manage',
-    'ai.pro.use',
   ],
   admin: null, // locked — all permissions
 };

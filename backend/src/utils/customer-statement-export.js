@@ -1,6 +1,6 @@
 /**
  * Official customer statement PDF and Excel.
- * Shared by accounting, Kahilan, and the client portal.
+ * Shared by accounting and the client portal.
  * Amounts are already on the statement view; this file only draws them.
  */
 const PDFDocument = require('pdfkit');

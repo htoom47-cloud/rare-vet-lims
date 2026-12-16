@@ -1,7 +1,7 @@
 const { query } = require('../../config/database');
 const env = require('../../config/env');
 const { AppError } = require('../../middleware/errorHandler');
-const { PRO_DEFAULT, CLIENT_DEFAULT, ANALYSIS_DEFAULT } = require('./ai-prompts');
+const { CLIENT_DEFAULT } = require('./ai-prompts');
 const { getProviderConfig, resolveFreeModel, GROQ_FREE_MODEL } = require('./ai-provider');
 
 const getSettingsRow = async () => {
@@ -20,11 +20,10 @@ const getEffectiveSettings = async () => {
   return {
     ...row,
     // Env flags are the hard kill-switch; DB toggles refine when env allows.
-    db_pro_enabled: !!row.pro_enabled,
     db_client_enabled: !!row.client_enabled,
-    pro_enabled: !!env.features.rarevetAiPro && !!row.pro_enabled,
+    pro_enabled: false,
     client_enabled: !!env.features.rarevetAiClient && !!row.client_enabled,
-    env_pro_flag: !!env.features.rarevetAiPro,
+    env_pro_flag: false,
     env_client_flag: !!env.features.rarevetAiClient,
     model: resolveFreeModel(getProviderConfig().model || row.model || GROQ_FREE_MODEL),
     api_key_configured: false,
@@ -44,9 +43,7 @@ const getEffectiveSettings = async () => {
         free_daily_cap: p.freeDailyCap,
       };
     })(),
-    pro_system_prompt: row.pro_system_prompt || PRO_DEFAULT,
     client_system_prompt: row.client_system_prompt || CLIENT_DEFAULT,
-    analysis_system_prompt: row.analysis_system_prompt || ANALYSIS_DEFAULT,
     daily_limit_per_user: row.daily_limit_per_user || env.rarevetAi.defaultDailyLimit,
     monthly_budget_usd: 0,
     free_daily_cap: env.rarevetAi.freeDailyCap,
@@ -54,8 +51,8 @@ const getEffectiveSettings = async () => {
 };
 
 const updateSettings = async (patch, userId) => {
-  if (patch?.pro_enabled === true && !env.features.rarevetAiPro) {
-    throw new AppError('RareVet AI Pro is disabled', 403, 'AI_PRO_DISABLED');
+  if (patch?.pro_enabled === true || patch?.pro_system_prompt || patch?.analysis_system_prompt) {
+    throw new AppError('RareVet AI Pro has been removed', 403, 'AI_PRO_DISABLED');
   }
   if (patch?.client_enabled === true && !env.features.rarevetAiClient) {
     throw new AppError('RareVet AI Client is disabled', 403, 'AI_CLIENT_DISABLED');
@@ -64,8 +61,8 @@ const updateSettings = async (patch, userId) => {
   const fields = [];
   const params = [];
   const allow = [
-    'pro_enabled', 'client_enabled', 'model', 'daily_limit_per_user', 'monthly_budget_usd',
-    'pro_system_prompt', 'client_system_prompt', 'analysis_system_prompt',
+    'client_enabled', 'model', 'daily_limit_per_user', 'monthly_budget_usd',
+    'client_system_prompt',
   ];
   for (const key of allow) {
     if (patch[key] === undefined) continue;

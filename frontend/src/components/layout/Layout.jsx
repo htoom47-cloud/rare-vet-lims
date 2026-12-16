@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import AnimatedOutlet from '../motion/AnimatedOutlet';
-import KahilanAssistant from '../ai/KahilanAssistant';
 import { bootstrapSpeciesLabels } from '../../utils/speciesLabels';
 
 export default function Layout() {
@@ -36,7 +35,6 @@ export default function Layout() {
           <AnimatedOutlet />
         </main>
       </div>
-      <KahilanAssistant />
     </div>
   );
 }
