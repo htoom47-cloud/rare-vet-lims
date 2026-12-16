@@ -45,11 +45,9 @@ async function main() {
   // --- B. Cost estimator ---
   try {
     const { estimateCostUsd } = require('../services/ai/ai-usage.service');
-    const c = estimateCostUsd('gpt-4.1-mini', 1000, 500);
-    assert.ok(c > 0 && c < 1);
-    const c0 = estimateCostUsd('x', 0, 0);
-    assert.strictEqual(c0, 0);
-    pass('B1_cost', `estimateCostUsd(1000+500)=${c}`);
+    const c = estimateCostUsd('openai/gpt-oss-120b', 1000, 500);
+    assert.strictEqual(c, 0);
+    pass('B1_cost', 'free-tier estimateCostUsd is 0; no customer billing');
   } catch (err) {
     fail('B1_cost', err.message);
   }
@@ -98,7 +96,7 @@ async function main() {
     const client = read('../services/ai/ai-client.service.js');
     const micro = read('../services/ai/ai-microscopy.service.js');
     assert.ok(pro.includes('slice(0, 8000)') || pro.includes('8000'));
-    assert.ok(client.includes('slice(0, 4000)') || client.includes('4000'));
+    assert.ok(client.includes('slice(0, 2000)'));
     assert.ok(micro.includes('slice(0, 4000)') || micro.includes('4000'));
     assert.ok(!pro.includes('readFileSync') && !client.includes('readFileSync'));
     pass('F1_memory_bounds', 'message/content truncation present; no sync file slurp in AI services');

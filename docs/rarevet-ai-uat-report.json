@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-16T14:28:31.248Z",
+  "generatedAt": "2026-12-16T16:54:01.473Z",
   "summary": {
-    "pass": 16,
+    "pass": 17,
     "fail": 0,
-    "blocked": 1,
+    "blocked": 0,
     "info": 4
   },
   "results": [
@@ -15,7 +15,7 @@
     {
       "id": "B1_cost",
       "status": "PASS",
-      "detail": "estimateCostUsd(1000+500)=0.0012"
+      "detail": "free-tier estimateCostUsd is 0; no customer billing"
     },
     {
       "id": "C1_pii_source",
@@ -98,9 +98,9 @@
       "detail": "Pro disabled when env flag false"
     },
     {
-      "id": "K1_openai_live",
-      "status": "BLOCKED",
-      "detail": "Live OpenAI skipped — set OPENAI_API_KEY and RAREVET_AI_UAT_LIVE=true for real API UAT (not done on Production)"
+      "id": "K1_no_paid_openai",
+      "status": "PASS",
+      "detail": "OpenAI live path removed; Groq free tier is the only model provider"
     },
     {
       "id": "L1_render_memory",
