@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  LayoutDashboard, Users, PawPrint, FlaskConical, TestTube, FileText, Activity, Stethoscope,
+  LayoutDashboard, Users, PawPrint, FlaskConical, TestTube, FileText, Activity, Stethoscope, Sparkles,
   CreditCard, Package, Shield, UserCog, ScrollText, Settings, PanelLeftClose, PanelLeft, Route, Cpu, Bug, Camera, BarChart3, ClipboardList, Receipt, Tags, GitCompare, TrendingUp, Trash2, Truck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -63,6 +63,7 @@ const navSections = [
       { path: '/reference-ranges', icon: Activity, label: 'nav.referenceRanges', permission: 'reference_ranges.manage' },
       { path: '/report-mastering', icon: GitCompare, label: 'nav.reportMastering', permission: 'reference_ranges.manage' },
       { path: '/animal-trends', icon: TrendingUp, label: 'nav.animalTrends', permission: 'results.view' },
+      { path: '/ai-pro', icon: Sparkles, label: 'nav.rarevetAiPro', permission: 'ai.pro.use', feature: 'rarevetAiPro' },
     ],
   },
   {
@@ -72,6 +73,7 @@ const navSections = [
       { path: '/trash', icon: Trash2, label: 'nav.trash', permission: 'data.trash.view', feature: 'softDeleteEnabled' },
       { path: '/audit', icon: ScrollText, label: 'nav.audit', permission: 'audit.view' },
       { path: '/settings', icon: Settings, label: 'nav.settings', permission: 'settings.view' },
+      { path: '/ai-management', icon: Sparkles, label: 'nav.rarevetAiManage', permission: 'ai.pro.manage', feature: 'rarevetAiPro' },
     ],
   },
 ];

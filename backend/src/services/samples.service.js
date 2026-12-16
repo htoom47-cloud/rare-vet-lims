@@ -178,6 +178,9 @@ const getById = async (id) => {
              JOIN sample_tests st ON r.sample_test_id = st.id
              WHERE st.sample_id = s.id AND r.is_validated = true) as validated_results_count,
             (SELECT COUNT(*) FROM reports rep WHERE rep.sample_id = s.id AND rep.deleted_at IS NULL) as reports_count,
+            (SELECT rep.id FROM reports rep
+             WHERE rep.sample_id = s.id AND rep.deleted_at IS NULL
+             ORDER BY rep.created_at DESC LIMIT 1) as latest_report_id,
             ${env.features?.preliminaryReports ? `(SELECT rep.is_final FROM reports rep
              WHERE rep.sample_id = s.id AND rep.deleted_at IS NULL
              ORDER BY rep.created_at DESC LIMIT 1) as latest_report_is_final,` : ''}

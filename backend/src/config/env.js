@@ -186,6 +186,29 @@ const env = {
      * Default false — no catalog changes until explicitly enabled.
      */
     semenAnalysis: process.env.SEMEN_ANALYSIS_ENABLED === 'true',
+    /**
+     * When true: RareVet AI Pro UI/routes may be toggled on from AI Management.
+     * Default false. Admin DB toggle still required (pro_enabled).
+     */
+    rarevetAiPro: process.env.RAREVET_AI_PRO_ENABLED === 'true',
+    /**
+     * When true: RareVet AI Client UI/routes may be toggled on from AI Management.
+     * Default false. Admin DB toggle still required (client_enabled).
+     */
+    rarevetAiClient: process.env.RAREVET_AI_CLIENT_ENABLED === 'true',
+  },
+  rarevetAi: {
+    /** Groq free tier only. Other provider names are rejected by ai-provider. */
+    provider: String(process.env.RAREVET_AI_PROVIDER || 'groq').toLowerCase().trim(),
+    groqApiKey: String(process.env.GROQ_API_KEY || '').trim(),
+    geminiApiKey: String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim(),
+    model: process.env.RAREVET_AI_MODEL || '',
+    timeoutMs: parseInt(process.env.RAREVET_AI_TIMEOUT_MS || '60000', 10),
+    maxRetries: parseInt(process.env.RAREVET_AI_MAX_RETRIES || '1', 10),
+    defaultDailyLimit: parseInt(process.env.RAREVET_AI_DAILY_LIMIT || '50', 10),
+    /** Hard stop for free-tier model calls per lab day (Asia/Riyadh). */
+    freeDailyCap: parseInt(process.env.RAREVET_AI_FREE_DAILY_CAP || '80', 10),
+    defaultMonthlyBudgetUsd: 0,
   },
   tamara: {
     apiUrl: (process.env.TAMARA_API_URL || 'https://api-sandbox.tamara.co').replace(/\/$/, ''),

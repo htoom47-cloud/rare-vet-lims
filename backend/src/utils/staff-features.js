@@ -36,6 +36,10 @@ const getStaffFeatures = () => ({
   herdBulkAnimals: !!env.features?.herdBulkAnimals,
   /** When true: camel semen analysis catalog + sectioned workbench entry */
   semenAnalysis: !!env.features?.semenAnalysis,
+  /** When true: RareVet AI Pro staff assistant */
+  rarevetAiPro: !!env.features?.rarevetAiPro,
+  /** When true: RareVet AI Client portal assistant */
+  rarevetAiClient: !!env.features?.rarevetAiClient,
 });
 
 module.exports = { getStaffFeatures };

@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   LayoutDashboard, FileText, GitCompare, FolderOpen, LogOut,
-  Globe, Sun, Moon, Menu, Search, Receipt,
+  Globe, Sun, Moon, Menu, Search, Receipt, Sparkles,
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -62,6 +62,9 @@ export default function PortalLayout({ children, title, subtitle, wide = false, 
     { to: '/invoices', icon: Receipt, label: t('portal.navInvoices') },
     { to: '/compare', icon: GitCompare, label: t('portal.navCompare') },
     { to: '/documents', icon: FolderOpen, label: t('portal.navDocuments') },
+    ...(customer?.features?.rarevetAiClient
+      ? [{ to: '/ai', icon: Sparkles, label: t('portal.navAi') }]
+      : []),
   ];
 
   const runSearch = useCallback(async (q) => {

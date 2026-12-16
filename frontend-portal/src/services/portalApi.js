@@ -173,6 +173,17 @@ export const portalBreederAPI = {
   removeShare: (id) => portalApi.delete(`/breeder/shares/${id}`),
 };
 
+/** RareVet AI Client (feature-flagged; 403 until RAREVET_AI_CLIENT_ENABLED). */
+export const portalAiAPI = {
+  status: () => portalApi.get('/ai/status'),
+  explainReport: (reportId, data) => portalApi.post(`/ai/reports/${reportId}/explain`, data || {}, { timeout: 120000 }),
+  conversations: () => portalApi.get('/ai/conversations'),
+  createConversation: (data) => portalApi.post('/ai/conversations', data || {}),
+  getConversation: (id) => portalApi.get(`/ai/conversations/${id}`),
+  sendMessage: (id, data) => portalApi.post(`/ai/conversations/${id}/messages`, data || {}, { timeout: 120000 }),
+  prices: () => portalApi.get('/ai/prices'),
+};
+
 export const portalInvoicesAPI = {
   list: (params) => portalApi.get('/invoices', { params }),
   openPdf: async (id) => {

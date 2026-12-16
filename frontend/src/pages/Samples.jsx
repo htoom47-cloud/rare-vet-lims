@@ -29,6 +29,7 @@ import { testDisplayName } from '../utils/formatResultValue';
 import { packageLabel, packageTestIds } from '../utils/packageSelection';
 import { useAuth } from '../context/AuthContext';
 import { speciesLabel } from '../utils/speciesLabels';
+import AiAnalysisPanel from '../components/ai/AiAnalysisPanel';
 
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 
@@ -930,7 +931,10 @@ export default function Samples() {
 
             </div>
 
-
+            <AiAnalysisPanel
+              sampleId={detailSample.id}
+              reportId={detailSample.latest_report_id || null}
+            />
 
             <div className="flex gap-2 flex-wrap">
 

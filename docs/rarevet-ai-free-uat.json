@@ -1,0 +1,49 @@
+{
+  "generatedAt": "2026-12-16T15:13:22.038Z",
+  "summary": {
+    "pass": 5,
+    "fail": 3
+  },
+  "results": [
+    {
+      "id": "F1_no_openai_key",
+      "status": "PASS",
+      "detail": "provider=groq; OPENAI_API_KEY is not required"
+    },
+    {
+      "id": "F2_groq_free",
+      "status": "FAIL",
+      "detail": "GROQ_API_KEY is required. Paid providers and Pollinations are disabled."
+    },
+    {
+      "id": "F3_db_without_ai",
+      "status": "PASS",
+      "detail": "price query answered from DB without model"
+    },
+    {
+      "id": "F4_domain_block",
+      "status": "PASS",
+      "detail": "out-of-scope refused without model"
+    },
+    {
+      "id": "F5_pii_redacted",
+      "status": "PASS",
+      "detail": "customer name, phone, email, and animal name removed before send"
+    },
+    {
+      "id": "F6_quota_db_continues",
+      "status": "PASS",
+      "detail": "when free quota is exhausted, DB answers still run and the model is not called"
+    },
+    {
+      "id": "F7_live_uncached",
+      "status": "FAIL",
+      "detail": "GROQ_API_KEY is missing; live Groq call was not made"
+    },
+    {
+      "id": "F8_arabic_sources",
+      "status": "FAIL",
+      "detail": "skipped because GROQ_API_KEY is missing"
+    }
+  ]
+}

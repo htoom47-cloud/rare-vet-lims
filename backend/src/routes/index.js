@@ -23,6 +23,7 @@ const portalRoutes = require('./portal.routes');
 const publicRoutes = require('./public.routes');
 const trashRoutes = require('./trash.routes');
 const hatifRoutes = require('./hatif.routes');
+const aiRoutes = require('./ai.routes');
 
 const router = express.Router();
 
@@ -51,6 +52,7 @@ router.use('/animal-species', require('./animal-species.routes'));
 router.use('/report-mastering', require('./report-mastering.routes'));
 router.use('/settings', settingsRoutes);
 router.use('/trash', trashRoutes);
+router.use('/ai', aiRoutes);
 router.use('/portal', portalRoutes);
 
 router.get('/health', async (_req, res) => {

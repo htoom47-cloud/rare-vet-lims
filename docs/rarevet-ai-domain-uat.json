@@ -1,0 +1,54 @@
+{
+  "generatedAt": "2026-12-16T14:41:01.953Z",
+  "summary": {
+    "pass": 9,
+    "fail": 0
+  },
+  "results": [
+    {
+      "id": "D1_copy",
+      "status": "PASS",
+      "detail": "fixed Arabic refusal strings match spec"
+    },
+    {
+      "id": "D2_classify",
+      "status": "PASS",
+      "detail": "intent classifier covers out-of-scope / price / ref / interpret / jailbreak / drug"
+    },
+    {
+      "id": "D3_policy_no_ai",
+      "status": "PASS",
+      "detail": "out-of-scope answered via policy without model"
+    },
+    {
+      "id": "D4_unapproved_hidden",
+      "status": "PASS",
+      "detail": "unapproved KB excluded from RAG search"
+    },
+    {
+      "id": "D5_approved_visible",
+      "status": "PASS",
+      "detail": "approved KB included in RAG search"
+    },
+    {
+      "id": "D6_inactive_hidden",
+      "status": "PASS",
+      "detail": "inactive KB excluded from RAG"
+    },
+    {
+      "id": "D7_price_db",
+      "status": "PASS",
+      "detail": "price intent served from DB (أسعار الفحوصات (من كتالوج المختبر):\n- CULT-BACT: مزرعة بكتير…)"
+    },
+    {
+      "id": "D8_prompts",
+      "status": "PASS",
+      "detail": "system prompts include domain rules + refusal copy"
+    },
+    {
+      "id": "D9_no_write_tools",
+      "status": "PASS",
+      "detail": "chat uses direct router + cache; no result/payment mutations"
+    }
+  ]
+}

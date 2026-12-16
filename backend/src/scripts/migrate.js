@@ -1073,6 +1073,192 @@ async function applyPatches() {
       VALUES ('2200', 'Customer Store Credit', 'رصيد دائن للعملاء', 'liability')
       ON CONFLICT (code) DO NOTHING
     `);
+
+    // RareVet AI — additive tables only (flags default off in env)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_settings (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        pro_enabled BOOLEAN NOT NULL DEFAULT false,
+        client_enabled BOOLEAN NOT NULL DEFAULT false,
+        model VARCHAR(120) NOT NULL DEFAULT 'openai/gpt-oss-120b',
+        daily_limit_per_user INT NOT NULL DEFAULT 50,
+        monthly_budget_usd DECIMAL(12,2) NOT NULL DEFAULT 100,
+        pro_system_prompt TEXT,
+        client_system_prompt TEXT,
+        analysis_system_prompt TEXT,
+        updated_by UUID REFERENCES users(id),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      INSERT INTO ai_settings (id)
+      SELECT uuid_generate_v4()
+      WHERE NOT EXISTS (SELECT 1 FROM ai_settings LIMIT 1)
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_conversations (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        channel TEXT NOT NULL CHECK (channel IN ('pro', 'client')),
+        user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        customer_id UUID REFERENCES customers(id) ON DELETE SET NULL,
+        sample_id UUID REFERENCES samples(id) ON DELETE SET NULL,
+        report_id UUID REFERENCES reports(id) ON DELETE SET NULL,
+        title TEXT,
+        language VARCHAR(10) DEFAULT 'ar',
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_conversations_user
+        ON ai_conversations (channel, user_id, updated_at DESC)
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_conversations_customer
+        ON ai_conversations (channel, customer_id, updated_at DESC)
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_messages (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        conversation_id UUID NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('system', 'user', 'assistant', 'tool')),
+        content TEXT NOT NULL DEFAULT '',
+        structured_json JSONB,
+        prompt_tokens INT DEFAULT 0,
+        completion_tokens INT DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation
+        ON ai_messages (conversation_id, created_at ASC)
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_analysis_reports (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        sample_id UUID NOT NULL REFERENCES samples(id) ON DELETE CASCADE,
+        conversation_id UUID REFERENCES ai_conversations(id) ON DELETE SET NULL,
+        created_by UUID REFERENCES users(id),
+        language VARCHAR(10) DEFAULT 'ar',
+        model VARCHAR(120),
+        clinical_summary TEXT,
+        abnormal_findings TEXT,
+        laboratory_interpretation TEXT,
+        differential_diagnosis TEXT,
+        recommended_additional_tests TEXT,
+        previous_results_comparison TEXT,
+        limitations TEXT,
+        scientific_references TEXT,
+        suggested_report_comment TEXT,
+        raw_json JSONB,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_analysis_sample
+        ON ai_analysis_reports (sample_id, created_at DESC)
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_knowledge_base (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        title TEXT NOT NULL,
+        title_ar TEXT,
+        category TEXT DEFAULT 'general',
+        content TEXT NOT NULL DEFAULT '',
+        source_url TEXT,
+        file_path TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        channel_scope TEXT NOT NULL DEFAULT 'pro' CHECK (channel_scope IN ('pro', 'both')),
+        created_by UUID REFERENCES users(id),
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_usage_logs (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        channel TEXT NOT NULL CHECK (channel IN ('pro', 'client')),
+        user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        customer_id UUID REFERENCES customers(id) ON DELETE SET NULL,
+        conversation_id UUID REFERENCES ai_conversations(id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        model VARCHAR(120),
+        prompt_tokens INT DEFAULT 0,
+        completion_tokens INT DEFAULT 0,
+        estimated_cost_usd DECIMAL(12,6) DEFAULT 0,
+        success BOOLEAN NOT NULL DEFAULT true,
+        error_code TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_usage_created
+        ON ai_usage_logs (created_at DESC)
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_usage_user_day
+        ON ai_usage_logs (user_id, created_at DESC)
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_feedback (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        message_id UUID REFERENCES ai_messages(id) ON DELETE CASCADE,
+        analysis_id UUID REFERENCES ai_analysis_reports(id) ON DELETE CASCADE,
+        user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        customer_id UUID REFERENCES customers(id) ON DELETE SET NULL,
+        rating INT CHECK (rating BETWEEN 1 AND 5),
+        comment TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ai_audit_logs (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        channel TEXT NOT NULL,
+        actor_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        actor_customer_id UUID REFERENCES customers(id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        entity_type TEXT,
+        entity_id UUID,
+        meta JSONB,
+        ip_address TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    // Domain-restricted KB + analysis cache (additive / idempotent)
+    await client.query(`
+      ALTER TABLE ai_knowledge_base
+        ADD COLUMN IF NOT EXISTS knowledge_type TEXT NOT NULL DEFAULT 'general',
+        ADD COLUMN IF NOT EXISTS animal_types TEXT[] DEFAULT '{}',
+        ADD COLUMN IF NOT EXISTS test_codes TEXT[] DEFAULT '{}',
+        ADD COLUMN IF NOT EXISTS is_approved BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES users(id),
+        ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ
+    `);
+    await client.query(`
+      ALTER TABLE ai_analysis_reports
+        ADD COLUMN IF NOT EXISTS context_hash TEXT,
+        ADD COLUMN IF NOT EXISTS sources_json JSONB
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_ai_analysis_sample_hash
+        ON ai_analysis_reports (sample_id, context_hash, created_at DESC)
+    `);
+    await client.query(`
+      UPDATE ai_settings
+      SET model = 'openai/gpt-oss-120b',
+          monthly_budget_usd = 0
+      WHERE model IS NULL
+         OR model = 'openai'
+         OR model = 'openai-fast'
+         OR model ILIKE 'gpt-4%'
+         OR model ILIKE 'gpt-3%'
+         OR model ILIKE 'o1%'
+         OR model ILIKE 'llama%'
+         OR model ILIKE '%pollination%'
+    `);
   } finally {
     client.release();
   }

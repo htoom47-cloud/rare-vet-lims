@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RareVet AI UAT — UI Gallery (design tokens)</title>
+  <style>
+    :root {
+      --beige: #FDFAF3;
+      --beige-2: #F5EFE3;
+      --brown: #302419;
+      --brown-2: #4A3728;
+      --gold: #C5A059;
+      --border: rgba(197, 160, 89, 0.35);
+      --card: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      background: linear-gradient(180deg, var(--beige), var(--beige-2));
+      color: var(--brown);
+      padding: 24px;
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 8px; }
+    .sub { color: var(--brown-2); opacity: 0.8; margin-bottom: 24px; font-size: 0.9rem; }
+    .grid { display: grid; gap: 20px; }
+    @media (min-width: 960px) { .grid { grid-template-columns: 1fr 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 4px 16px rgba(74, 55, 40, 0.08);
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(197,160,89,0.15); color: var(--brown);
+      border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+    }
+    .btn {
+      background: var(--brown); color: #fff; border: 0; border-radius: 12px;
+      padding: 8px 14px; font-weight: 600; cursor: default;
+    }
+    .btn-gold { background: var(--gold); color: var(--brown); }
+    .btn-sec {
+      background: transparent; border: 1px solid var(--border); color: var(--brown);
+      border-radius: 12px; padding: 8px 12px;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .section {
+      background: var(--beige); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; margin-top: 10px; font-size: 0.9rem; white-space: pre-wrap;
+    }
+    .section strong { display: block; margin-bottom: 6px; color: var(--brown-2); }
+    .chat { display: flex; flex-direction: column; gap: 8px; min-height: 220px; }
+    .bubble-user {
+      align-self: flex-start; background: var(--brown); color: #fff;
+      border-radius: 14px; padding: 10px 12px; max-width: 85%;
+    }
+    .bubble-ai {
+      align-self: flex-end; background: var(--beige-2); border: 1px solid var(--border);
+      border-radius: 14px; padding: 10px 12px; max-width: 85%;
+    }
+    .note { margin-top: 20px; font-size: 0.8rem; opacity: 0.75; }
+    .en { direction: ltr; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>RareVet AI — معرض واجهات UAT (هوية النظام)</h1>
+  <p class="sub">ألوان: أبيض / بيج / بني / ذهبي — مطابقة لـ LIMS وPortal. هذه لقطات تصميم المكوّنات قبل تفعيل الأعلام على Production.</p>
+
+  <div class="grid">
+    <section class="card" id="pro-analysis">
+      <div class="row">
+        <span class="badge">✦ AI Analysis | التحليل بالذكاء الاصطناعي</span>
+        <button class="btn">تحليل العينة</button>
+      </div>
+      <div class="section"><strong>1. الملخص السريري</strong>نتائج CBC ضمن النطاق المرجعي للمختبر مع ارتفاع طفيف في الكريات البيض.</div>
+      <div class="section"><strong>2. النتائج غير الطبيعية</strong>WBC مرتفع (HIGH) وفق علم Result Engine — النطاق من LIMS Admin.</div>
+      <div class="section"><strong>التعليق المقترح</strong>مسودة للمراجعة البشرية فقط.
+        <div style="margin-top:8px"><button class="btn-sec">نسخ للتعليق المقترح</button></div>
+      </div>
+    </section>
+
+    <section class="card" id="pro-chat">
+      <div class="row">
+        <span class="badge">RareVet AI Pro</span>
+        <button class="btn-sec">محادثة جديدة</button>
+      </div>
+      <div class="chat" style="margin-top:12px">
+        <div class="bubble-user">فسّر ارتفاع الكريات مع النطاق المرجعي لهذه العينة.</div>
+        <div class="bubble-ai">وفق قيم LIMS والأعلام المحسوبة مسبقاً: الارتفاع طفيف. لا اعتماد تلقائي — للمراجعة السريرية فقط.</div>
+      </div>
+    </section>
+
+    <section class="card en" id="client-explain" dir="ltr">
+      <div class="row">
+        <span class="badge">✦ Explain My Results</span>
+        <button class="btn btn-gold">Explain My Results</button>
+      </div>
+      <div class="section"><strong>Explanation</strong>Your approved report shows most values within the lab reference ranges. Discuss any HIGH/LOW flags with your veterinarian. No drug doses are provided.</div>
+    </section>
+
+    <section class="card" id="client-chat">
+      <div class="row">
+        <span class="badge">RareVet AI Client</span>
+        <button class="btn-sec">محادثة جديدة</button>
+      </div>
+      <div class="chat" style="margin-top:12px">
+        <div class="bubble-user">هل النتيجة تعني مرضاً؟</div>
+        <div class="bubble-ai">لا نقدّم تشخيصاً نهائياً. النتائج المعتمدة فقط تُعرض هنا. يُفضّل مراجعة الطبيب البيطري.</div>
+      </div>
+    </section>
+  </div>
+
+  <p class="note">UAT gallery — لا اتصال بـ OpenAI. للاستخدام مع لقطات الشاشة قبل الموافقة على النشر.</p>
+</body>
+</html>

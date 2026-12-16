@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Download,
   Printer,
+  Sparkles,
 } from 'lucide-react';
 import AppLogo from '../components/ui/AppLogo';
 import { Button } from '../components/ui/button';
@@ -18,6 +19,7 @@ import { cn } from '../lib/utils';
 import ReportHtmlFrame from '../components/reports/ReportHtmlFrame';
 import { portalReportsAPI } from '../services/portalApi';
 import { printLabReport } from '../utils/labReportPrint';
+import { usePortal } from '../context/PortalContext';
 
 import { ANIMAL_TYPES } from '../utils/animalTypes';
 
@@ -139,12 +141,14 @@ export default function LaboratoryReport({ initialReport = null, backPath = '/re
   const { id } = useParams();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
+  const { customer } = usePortal();
   const reportRef = useRef(null);
   const htmlFrameRef = useRef(null);
   const [report, setReport] = useState(initialReport);
   const [reportHtml, setReportHtml] = useState(null);
   const [loading, setLoading] = useState(!initialReport);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const aiEnabled = !!customer?.features?.rarevetAiClient;
 
   const isAr = report?.language === 'ar' || i18n.language === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
@@ -284,6 +288,17 @@ export default function LaboratoryReport({ initialReport = null, backPath = '/re
           {t('labReport.back')}
         </Button>
         <div className="flex flex-wrap gap-1.5">
+          {aiEnabled && (report?.id || id) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5 h-8 text-xs"
+              onClick={() => navigate(`/ai?report=${encodeURIComponent(report?.id || id)}`)}
+            >
+              <Sparkles size={14} />
+              {t('portal.ai.explainButton')}
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={handlePrint} className="gap-1.5 h-8 text-xs"><Printer size={14} />{t('common.print')}</Button>
           <Button variant="secondary" size="sm" onClick={handleDownloadPdf} disabled={exportingPdf} className="gap-1.5 h-8 text-xs"><Download size={14} />{exportingPdf ? t('common.loading') : t('labReport.downloadPdf')}</Button>
         </div>
