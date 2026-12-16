@@ -93,6 +93,18 @@ check('cancelInvoice locks invoice row FOR UPDATE', () => {
   assert.ok(/BEGIN/.test(fn) && /COMMIT/.test(fn));
 });
 
+check('cancelInvoice reverses the journal only when unpaid and uncredited', () => {
+  const fn = billingSrc.slice(
+    billingSrc.indexOf('const cancelInvoice'),
+    billingSrc.indexOf('const processRefund')
+  );
+  assert.ok(/CANNOT_CANCEL_WITH_PAYMENTS/.test(fn));
+  assert.ok(/CANNOT_CANCEL_WITH_CREDIT_NOTES/.test(fn));
+  assert.ok(/ledger\.postInvoiceCancellation\(invoice, userId, client\)/.test(fn));
+  assert.ok(fn.indexOf('postInvoiceCancellation') < fn.indexOf('COMMIT'));
+  assert.ok(fn.indexOf('postInvoiceCancellation') < fn.indexOf('syncCustomerArBalance'));
+});
+
 check('helper exported', () => {
   const mod = require('../services/billing.service');
   assert.strictEqual(typeof mod.computeRefundableAmount, 'function');

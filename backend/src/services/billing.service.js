@@ -10,6 +10,7 @@ const { generateThermalInvoicePDF } = require('../utils/invoice-thermal-pdf');
 const invoiceSettingsService = require('./invoice-settings.service');
 const { syncCustomerArBalance } = require('./accounting.service');
 const ledger = require('./ledger.service');
+const { sumIssuedCreditNotes } = require('./credit-note.service');
 const { assertDayOpen } = require('./daily-closing.service');
 const { logBillingAudit } = require('../utils/billing-audit');
 const { calcDocumentTotals } = require('../utils/discount');
@@ -442,6 +443,26 @@ const cancelInvoice = async (id, reason, userId, req) => {
     if (invoice.status === 'refunded') throw new AppError('Cannot cancel refunded invoice', 400, 'INVALID_STATUS');
     await assertDayOpen(invoiceDate(invoice));
 
+    const paidResult = await client.query(
+      `SELECT COALESCE(SUM(amount), 0) AS paid FROM payments WHERE invoice_id = $1`,
+      [id]
+    );
+    if (toHalalas(paidResult.rows[0].paid) > 0) {
+      throw new AppError(
+        'لا يمكن إلغاء فاتورة عليها دفعات. أصدر إشعار دائن ثم استرداداً.',
+        400,
+        'CANNOT_CANCEL_WITH_PAYMENTS'
+      );
+    }
+    const credited = await sumIssuedCreditNotes(client, id);
+    if (toHalalas(credited) > 0) {
+      throw new AppError(
+        'لا يمكن إلغاء فاتورة عليها إشعار دائن. أصدر إشعار دائن بالمتبقي.',
+        400,
+        'CANNOT_CANCEL_WITH_CREDIT_NOTES'
+      );
+    }
+
     oldStatus = invoice.status;
     customerId = invoice.customer_id;
     invoiceTotal = invoice.total;
@@ -449,6 +470,7 @@ const cancelInvoice = async (id, reason, userId, req) => {
       `UPDATE invoices SET status = 'cancelled', pdf_url = NULL, notes = COALESCE(notes, '') || $2, updated_at = NOW() WHERE id = $1`,
       [id, reason ? `\n[CANCEL] ${reason}` : '']
     );
+    await ledger.postInvoiceCancellation(invoice, userId, client);
     await syncCustomerArBalance(customerId, client);
     await logBillingAudit({
       userId,
