@@ -5,7 +5,7 @@
  */
 const PDFDocument = require('pdfkit');
 const env = require('../config/env');
-const { registerPdfFonts, drawEn, arLine } = require('./pdf-arabic');
+const { registerPdfFonts, drawEn, drawArBox } = require('./pdf-arabic');
 const { getBrandLogoBuffer } = require('./pdf-logo');
 
 const BROWN = '#5B3A29';
@@ -37,10 +37,7 @@ const displayName = (view, customerName) => {
 };
 
 const drawArabic = (doc, text, x, y, width, { size = 8, bold = false, color = INK, align = 'right' } = {}) => {
-  const shaped = arLine(text);
-  if (!shaped) return;
-  doc.font(bold ? 'ArB' : 'Ar').fontSize(size).fillColor(color);
-  doc.text(shaped, x, y, { width, align, lineBreak: false, ellipsis: true });
+  drawArBox(doc, text, x, y, width, { size, bold, color, align, fromTop: true, scale: 4 });
 };
 
 const en = (doc, text, x, y, width, { size = 8, bold = false, color = INK, align = 'left' } = {}) => {
@@ -97,14 +94,14 @@ const renderStatementPdf = async (view, { customerName = '' } = {}) => {
       const rowY = y + 6 + (index * 16);
       en(doc, row[0], LEFT + 8, rowY, 78, { size: 8, bold: true, color: BROWN });
       en(doc, row[1], LEFT + 88, rowY, 150, { size: 8, color: INK });
-      en(doc, row[1], LEFT + WIDTH - 230, rowY, 110, { size: 8, color: INK, align: 'right' });
-      drawArabic(doc, row[2], LEFT + WIDTH - 112, rowY, 100, { size: 8, bold: true, color: BROWN });
+      drawArabic(doc, row[2], LEFT + WIDTH - 92, rowY, 80, { size: 8, bold: true, color: BROWN });
+      en(doc, row[1], LEFT + WIDTH - 246, rowY, 148, { size: 8, color: INK, align: 'right' });
     });
     y += 60;
 
     box(doc, LEFT, y, WIDTH, 40, CREAM);
     en(doc, 'Customer:', LEFT + 8, y + 6, 62, { size: 8, bold: true, color: BROWN });
-    drawArabic(doc, name, LEFT + 72, y + 5, 200, { size: 9, bold: true, color: BROWN, align: 'left' });
+    drawArabic(doc, name, LEFT + 74, y + 5, 280, { size: 9, bold: true, color: BROWN, align: 'left' });
     drawArabic(doc, 'العميل', LEFT + WIDTH - 80, y + 6, 68, { size: 8, bold: true, color: BROWN });
     en(doc, 'Mobile:', LEFT + 8, y + 22, 62, { size: 8, bold: true, color: BROWN });
     en(doc, view.customer?.mobile || '', LEFT + 72, y + 22, 160, { size: 8, color: INK });
