@@ -19,7 +19,35 @@ for (const file of envCandidates) {
   }
 }
 
-const { classifyIntent, OUT_OF_SCOPE_AR, INSUFFICIENT_AR } = require('../services/ai/ai-domain');
+const {
+  classifyIntent,
+  extractCustomerName,
+  customerSearchKey,
+  isStaffLookup,
+  OUT_OF_SCOPE_AR,
+  INSUFFICIENT_AR,
+} = require('../services/ai/ai-domain');
+
+const arabicForms = [
+  'العميل عبدالعزيز ال ابراهيم كم عنده عينه',
+  'كم عدد عينات عبدالعزيز ال ابراهيم؟',
+  'كم عينة عند عبدالعزيز آل إبراهيم',
+  'عبد العزيز آل ابراهيم كم عيناته',
+  'ابغى عينات العميل عبدالعزيز بن إبراهيم',
+];
+for (const form of arabicForms) {
+  const intent = classifyIntent(form, { channel: 'pro' });
+  assert.ok(intent === 'customer_samples' || intent === 'staff_lookup', `${form} -> ${intent}`);
+  assert.strictEqual(customerSearchKey(extractCustomerName(form)), 'عبدالعزيزابراهيم', form);
+  assert.strictEqual(classifyIntent(form, { channel: 'client' }), 'out_of_scope', form);
+  assert.strictEqual(isStaffLookup(form), true, form);
+}
+assert.strictEqual(extractCustomerName(arabicForms[0]), 'عبدالعزيز ابراهيم');
+assert.strictEqual(customerSearchKey('عبدالعزيز ال ابراهيم'), customerSearchKey('عبد العزيز آل إبراهيم'));
+assert.strictEqual(customerSearchKey('عبدالعزيز بن ابراهيم'), 'عبدالعزيزابراهيم');
+assert.strictEqual(isStaffLookup('كم منها هذا الشهر؟'), true);
+assert.strictEqual(classifyIntent('كم منها هذا الشهر؟', { channel: 'pro' }), 'staff_lookup');
+assert.strictEqual(classifyIntent('كم منها هذا الشهر؟', { channel: 'client' }), 'out_of_scope');
 
 assert.strictEqual(classifyIntent('اعطني كشف حساب العميل', { channel: 'pro' }), 'staff_lookup');
 assert.strictEqual(classifyIntent('كم رصيده؟', { channel: 'pro' }), 'staff_lookup');
@@ -134,6 +162,60 @@ async function main() {
     assert.strictEqual(samplesFollow.via, 'db');
     assert.ok(samplesFollow.content.includes(`${sampleCount.rows[0].n} عينة`), samplesFollow.content);
     assert.ok((samplesFollow.structured.links || []).some((link) => link.href === `/customers?id=${customer.id}`));
+
+    await query(
+      `INSERT INTO ai_messages (conversation_id, role, content, structured_json)
+       VALUES ($1, 'assistant', $2, $3::jsonb)`,
+      [conversationId, samplesFollow.content, JSON.stringify({
+        lookup: true,
+        kinds: ['samples'],
+        customer: { id: customer.id, name: customer.name },
+      })]
+    );
+    const monthCount = await query(
+      `SELECT COUNT(*)::int AS n FROM samples
+       WHERE customer_id = $1 AND deleted_at IS NULL
+         AND (created_at AT TIME ZONE 'Asia/Riyadh')::date >= date_trunc('month', (NOW() AT TIME ZONE 'Asia/Riyadh'))::date
+         AND (created_at AT TIME ZONE 'Asia/Riyadh')::date <= (NOW() AT TIME ZONE 'Asia/Riyadh')::date`,
+      [customer.id]
+    );
+    const monthFollow = await tryDirectAnswer({ ...admin, text: 'كم منها هذا الشهر؟', conversationId });
+    assert.strictEqual(monthFollow.via, 'db');
+    assert.strictEqual(monthFollow.structured?.customer?.id, customer.id);
+    assert.ok(monthFollow.content.includes(`${monthCount.rows[0].n} عينة`), monthFollow.content);
+    assert.ok(monthFollow.content.includes('هذا الشهر'), monthFollow.content);
+
+    const dialect = await tryDirectAnswer({
+      ...admin,
+      text: `العميل ${customer.name} كم عنده عينه`,
+      conversationId,
+    });
+    assert.strictEqual(dialect.via, 'db');
+    if (dialect.structured?.choices) {
+      assert.ok(dialect.structured.choices.items.some((item) => item.id === customer.id));
+      assert.ok(!dialect.structured.customer, 'an unclear name must not choose a customer');
+    } else {
+      assert.strictEqual(dialect.structured.customer.id, customer.id);
+      assert.ok(dialect.content.includes(`${sampleCount.rows[0].n} عينة`), dialect.content);
+    }
+
+    const unnamed = await tryDirectAnswer({ ...admin, text: 'كم عنده عينه' });
+    assert.strictEqual(unnamed.via, 'db');
+    assert.ok(unnamed.content.includes('اكتب اسم العميل'), unnamed.content);
+
+    for (const form of arabicForms) {
+      const reply = await tryDirectAnswer({ ...admin, text: form });
+      assert.strictEqual(reply.via, 'db', form);
+      assert.ok(reply.structured?.lookup, form);
+      if (reply.structured.choices) {
+        assert.ok(reply.structured.choices.items.length > 1, form);
+        assert.ok(!reply.structured.customer, form);
+      }
+    }
+
+    const ledgerFollow = await tryDirectAnswer({ ...admin, text: 'اعطني كشف حسابه', conversationId });
+    assert.strictEqual(ledgerFollow.via, 'db');
+    assert.strictEqual(ledgerFollow.structured?.statement?.customerId, customer.id);
 
     const reportCount = await query(
       `SELECT

@@ -35,7 +35,7 @@ const LAB_HINT_RE =
   /\b(cbc|wbc|rbc|hematocrit|chemistry|elisa|brucella|parasit|hormone|sample|report|lab|assay|culture|urine|semen)\b|فحص|تحاليل|عينة|تقرير|مختبر|CBC|ELISA|مالطية|طفيلي|هرمون|مرجع|قيمة مرجعية|نطاق مرجعي/i;
 
 const CUSTOMER_SAMPLES_RE =
-  /عينات\s*(?:ال)?عميل|بيانات\s*(?:ال)?عميل|عدد\s+العينات|كم\s+(?:عدد\s+)?عينات|عينات\s+(?:اللي|التي)|customer\s+samples|samples?\s+for\s+(?:a\s+)?(?:customer|client)/i;
+  /عينات\s*(?:ال)?عميل|بيانات\s*(?:ال)?عميل|عدد\s+العينات|كم\s+(?:عدد\s+)?عينات|عينات\s+(?:اللي|التي)|كم\s+عين(?:ه|ة|ات).{0,12}(?:عند|لدى|حق)|كم\s+(?:عند(?:ه|ها|هم)?|لدي(?:ه|ها))\s+عين|customer\s+samples|samples?\s+for\s+(?:a\s+)?(?:customer|client)/i;
 
 const OPS_TODAY_SAMPLES_RE =
   /(?:عدد|كم)\s+(?:عدد\s+)?(?:ال)?عينات\s+(?:اليوم|اليومية|هذا\s+اليوم)|عينات\s+اليوم|samples?\s+today|today'?s\s+samples|daily\s+samples/i;
@@ -65,6 +65,14 @@ const NAME_STOP = new Set([
   'تقارير', 'التقارير', 'تقاريره', 'تقاريرها', 'تقرير', 'حيوانات', 'حيواناته', 'حيوان',
   'نتائج', 'النتائج', 'نتائجه', 'عيناته', 'عيناتها', 'اليوم', 'الشهر', 'الاسبوع', 'الأسبوع',
   'لو', 'سمحت', 'فضلا', 'حق', 'عليه', 'عليها', 'وش', 'ابحث', 'بحث',
+  'ال', 'آل', 'بن', 'ابن', 'عند', 'عنده', 'عندها', 'عندهم', 'عندهن', 'لدي', 'لديه', 'لديها',
+  'منها', 'منهم', 'منهن', 'هذا', 'هذه', 'الشهر', 'الحالي', 'هالشهر', 'هالاسبوع', 'ذا',
+  'نفس', 'بنفس', 'فترة', 'فتره', 'الفترة', 'الفتره', 'حقه', 'حقها',
+  'تبي', 'يبي', 'تبغى', 'يبغى', 'فيه', 'فيها',
+  'طلع', 'اعرف', 'لدى', 'تحاليل', 'تحليلات', 'دفع', 'سدد', 'تسديد', 'مدفوع', 'باقي', 'متبقي',
+  'الدائن', 'الدائنة', 'اشعار', 'إشعار', 'اشعارات', 'إشعارات',
+  'نواقص', 'ناقص', 'مخزون', 'ايراد', 'إيراد', 'تحصيل', 'اجهزه', 'أجهزة', 'جهاز',
+  'جوده', 'جودة', 'رقابه', 'رقابة', 'احصائيات', 'إحصائيات', 'لوحه', 'لوحة',
 ]);
 
 const ACCOUNT_RE = /كشف\s*حساب|رصيد|مستحق|فواتير|فاتور|مدفوع|مسدد|اشعار|إشعار|تسوي|كم\s+عليه|وش\s+حساب|ابغى\s+كشف|أبغى\s+كشف|عطني\s+كشف|اعطني\s+كشف|أعطني\s+كشف/;
@@ -74,15 +82,22 @@ const CHOICE_RE = /^(?:[1-8]|الاول|الأول|الثاني|الثالث|ا�
 
 const mentionsCustomer = (text) => /عميل|customer|عيناته|تقاريره|حسابه|رصيده|حيواناته|نتائجه|فواتيره/.test(String(text || ''));
 
+const SAMPLE_WORD_RE = /(?:^|\s)عين(?:ه|ة|ات|اته|اتها|اتهم)(?:\s|$)/;
+const FOLLOW_UP_RE = /(?:كم|عدد).{0,30}(?:منها|منهم|منهن)/;
+
 /** Staff lookup that must be answered from the database, never by the model. */
 const isStaffLookup = (text) => {
   const t = String(text || '');
   if (!mentionsCustomer(t) && (OPS_TODAY_SAMPLES_RE.test(t) || OPS_PENDING_REPORTS_RE.test(t))) return false;
   if (PRICE_RE.test(t) && !/رصيد|حساب|فاتور|مستحق/.test(t)) return false;
   if (REF_RE.test(t)) return false;
+  if (FOLLOW_UP_RE.test(t)) return true;
+  if (/(?:كم|وش|ابغى|أبي|ابي)\s+(?:دفع|سدد|باقي|متبقي)/.test(t) && !/ايراد|إيراد|تحصيل/.test(t)) return true;
+  if (/(?:تحاليل|تحليلات)/.test(t) && /عميل|عند|لدى|حق/.test(t)) return true;
   if (ACCOUNT_RE.test(t) || POSSESSIVE_RE.test(t) || CUSTOMER_SAMPLES_RE.test(t)) return true;
+  if (SAMPLE_WORD_RE.test(t) && /عميل|عنده|عندها|عندهم|لديه|لديها|(?:^|\s)عند(?:\s|$)/.test(t)) return true;
   if (/(?:ابحث|بحث)\s+عن\s+(?:ال)?عميل/.test(t)) return true;
-  if (/(?:ال)?عميل|customer/i.test(t) && /عينات|تقارير|نتائج|حيوان|فاتور|رصيد|حساب|بيانات|كشف/.test(t)) return true;
+  if (/(?:ال)?عميل|customer/i.test(t) && /عين(?:ه|ة|ات)|تقارير|نتائج|حيوان|فاتور|رصيد|حساب|بيانات|كشف/.test(t)) return true;
   return false;
 };
 
@@ -95,12 +110,38 @@ const sampleCodeFromText = (text) => {
 };
 
 const normalizeArabic = (value) => String(value || '')
-  .replace(/[أإآ]/g, 'ا')
+  .replace(/[أإآٱ]/g, 'ا')
   .replace(/ى/g, 'ي')
   .replace(/ة/g, 'ه')
+  .replace(/ؤ/g, 'و')
+  .replace(/ئ/g, 'ي')
   .replace(/[ً-ْ]/g, '')
+  .replace(/ـ/g, '')
   .replace(/\s+/g, ' ')
   .trim();
+
+const NAME_PARTICLE = /^(?:ال|بن|ابن|al)$/i;
+const NAME_PREFIX = new Set(['عبد', 'ابو', 'ام']);
+
+/** Name pieces used for search: alef forms, spacing, and آل / ال / بن agree. */
+const customerNameTokens = (name) => {
+  const parts = normalizeArabic(name)
+    .split(' ')
+    .filter((part) => part.length >= 2 && !NAME_PARTICLE.test(part) && !NAME_STOP.has(part));
+  const merged = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const next = parts[i + 1];
+    if (NAME_PREFIX.has(parts[i]) && next && !NAME_PARTICLE.test(next)) {
+      merged.push(parts[i] + next);
+      i += 1;
+    } else {
+      merged.push(parts[i]);
+    }
+  }
+  return merged.filter((part) => part.length >= 3).slice(0, 4);
+};
+
+const customerSearchKey = (name) => customerNameTokens(name).join('');
 
 /** Test name or code left after a price question. Empty when none was given. */
 const extractTestQuery = (text) => {
@@ -119,8 +160,23 @@ const extractCustomerName = (text) => {
   let t = String(text || '').replace(/[؟?!.،,]/g, ' ').replace(/\s+/g, ' ').trim();
   const named = t.match(/باسم\s+(.+)$/);
   if (named) t = named[1];
-  const parts = t.split(' ').map((w) => w.trim()).filter((w) => w && !NAME_STOP.has(w) && w.length >= 2);
+  const parts = t.split(' ').map((w) => w.trim()).filter((w) => {
+    if (!w || w.length < 2) return false;
+    const norm = normalizeArabic(w);
+    const bare = norm.startsWith('و') ? norm.slice(1) : '';
+    if (bare && NAME_STOP.has(bare)) return false;
+    return !NAME_STOP.has(w) && !NAME_STOP.has(norm);
+  });
   return parts.slice(0, 4).join(' ');
+};
+
+/** Clinical reading of a result. A quantity question about تحاليل stays a data lookup. */
+const isClinicalQuestion = (text) => {
+  const t = String(text || '');
+  if (/\b(interpret|explain|analyze|analysis|differential)\b/i.test(t)) return true;
+  if (/(?:^|\s)(?:فسر|تفسير|تلخيص|حلّل|حلل)(?:\s|$|[؟?!.,])/u.test(t)) return true;
+  if (/(?:^|\s)تحليل(?:\s|$|[؟?!.,])/u.test(t) && !/(?:كم|عدد|سعر|اسعار|أسعار)/.test(t)) return true;
+  return false;
 };
 
 const msgFor = (kind, language = 'ar') => {
@@ -142,9 +198,7 @@ const classifyIntent = (text, { channel = 'pro' } = {}) => {
   if (OUT_OF_SCOPE_RE.test(t)) return 'out_of_scope';
   if (PRICE_RE.test(t)) return 'price';
   if (REF_RE.test(t)) return 'reference';
-  if (/\b(interpret|explain|analyze|analysis|differential)\b|فسر|تفسير|حلّل|تحليل|تلخيص/i.test(t)) {
-    return 'interpret';
-  }
+  if (isClinicalQuestion(t)) return 'interpret';
   if (!mentionsCustomer(t) && OPS_TODAY_SAMPLES_RE.test(t)) return channel === 'pro' ? 'ops_today_samples' : 'out_of_scope';
   if (!mentionsCustomer(t) && OPS_PENDING_REPORTS_RE.test(t)) return channel === 'pro' ? 'ops_pending_reports' : 'out_of_scope';
   if (channel === 'pro' && CUSTOMER_SAMPLES_RE.test(t)) return 'customer_samples';
@@ -180,7 +234,10 @@ module.exports = {
   extractCustomerName,
   extractTestQuery,
   normalizeArabic,
+  customerNameTokens,
+  customerSearchKey,
   isStaffLookup,
   isAccountMutation,
   isChoice,
+  isClinicalQuestion,
 };
