@@ -4,7 +4,7 @@
 const { query } = require('../../config/database');
 const { notDeleted } = require('../../utils/soft-delete-sql');
 const { classifyIntent, sampleCodeFromText, msgFor, extractCustomerName, extractTestQuery, normalizeArabic, isChoice } = require('./ai-domain');
-const { answerStaffLookup } = require('./ai-lims-query.service');
+const { answerStaffLookup, answerSampleByCode } = require('./ai-lims-query.service');
 const { answerWithAgent } = require('./ai-agent.service');
 const { countDailySamples, countReportsPendingApproval } = require('../dashboard.service');
 
@@ -410,6 +410,23 @@ const tryDirectAnswer = async ({
       );
     }
     if (ans) return { ...ans, intent: ans.intent || intent };
+  }
+  if (intent === 'sample_status' && channel === 'pro') {
+    const ans = await answerSampleByCode({ text, language, userPermissions, userRole });
+    if (ans?.rememberCustomerId && conversationId) {
+      const params = [conversationId, ans.rememberCustomerId];
+      let owner = '';
+      if (userId) {
+        params.push(userId);
+        owner = ` AND user_id = $${params.length}`;
+      }
+      await query(
+        `UPDATE ai_conversations SET customer_id = $2, updated_at = NOW()
+         WHERE id = $1 AND channel = 'pro'${owner}`,
+        params
+      );
+    }
+    if (ans) return { ...ans, intent };
   }
   if (intent === 'interpret' && channel === 'pro') {
     const ans = await answerWithAgent({
