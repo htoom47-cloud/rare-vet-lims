@@ -102,4 +102,27 @@ assert.ok(portalApp.includes('PortalAiClient') || portalApp.includes('/ai'));
 const portalReport = root('frontend-portal/src/pages/LaboratoryReport.jsx');
 assert.ok(portalReport.includes('rarevetAiClient') || portalReport.includes('explainButton'));
 
+const registry = read('../services/ai/ai-tool-registry.js');
+const agentSvc = read('../services/ai/ai-agent.service.js');
+const agentPlan = read('../services/ai/ai-agent-plan.js');
+for (const name of [
+  'searchCustomers', 'getCustomerSummary', 'getCustomerSamples', 'countCustomerSamples',
+  'getCustomerAnimals', 'getCustomerBalance', 'getCustomerStatement', 'getCustomerInvoices',
+  'getCustomerPayments', 'getSampleResults', 'compareAnimalResults', 'getDashboardStatistics',
+  'getPendingReports', 'getTestPrice', 'getInventorySummary', 'getDeviceStatus',
+  'getQualityControlStatus', 'getRevenueSummary',
+]) {
+  assert.ok(agentPlan.includes(`'${name}'`), name);
+  assert.ok(registry.includes(`${name}:`) || registry.includes(`${name},`), name);
+}
+assert.ok(agentSvc.includes('redactQuestion'));
+assert.ok(agentSvc.includes('createResponse'));
+assert.ok(agentSvc.includes('getCustomerStatement') || registry.includes('getCustomerStatement'));
+assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP)\b/.test(registry));
+assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP)\b/.test(agentSvc));
+assert.ok(pro.includes('extractCustomerName'));
+const rich = root('frontend/src/components/ai/KahilanRichAnswer.jsx');
+assert.ok(rich.includes('data?.cards'));
+assert.ok(rich.includes('data?.chart'));
+
 console.log('rarevet ai wiring ok (flags default off; read-only tools; ownership isolation checks)');

@@ -13,6 +13,8 @@ const { buildStatementView, methodLabel, riyadhDay } = require('./ai-statement-v
 const {
   extractCustomerName,
   normalizeArabic,
+  customerNameTokens,
+  customerSearchKey,
   msgFor,
   lookupCodeFromText,
 } = require('./ai-domain');
@@ -57,7 +59,7 @@ const canKind = (kind, userRole, userPermissions) => {
   if (kind === 'reports') return can(userRole, userPermissions, 'reports.view');
   if (kind === 'results') return can(userRole, userPermissions, 'results.view');
   if (kind === 'animals') return can(userRole, userPermissions, 'animals.view');
-  if (kind === 'balance' || kind === 'invoices' || kind === 'statement' || kind === 'credit') {
+  if (kind === 'balance' || kind === 'invoices' || kind === 'statement' || kind === 'credit' || kind === 'payments') {
     return can(userRole, userPermissions, 'billing.view');
   }
   return false;
@@ -89,8 +91,10 @@ const parsePeriod = (text) => {
   const explicit = t.match(/(\d{4}-\d{2}-\d{2})\D{0,12}(\d{4}-\d{2}-\d{2})/);
   if (explicit) return { from: explicit[1], to: explicit[2], label: `${explicit[1]} → ${explicit[2]}` };
   if (/اليوم/.test(t) && !/عينات\s+اليوم/.test(t)) return { from: today, to: today, label: 'اليوم' };
-  if (/هذا\s*الشهر|الشهر الحالي/.test(t)) return { from: `${today.slice(0, 8)}01`, to: today, label: 'هذا الشهر' };
-  if (/آخر\s*أسبوع|اخر\s*اسبوع|الأسبوع|الاسبوع/.test(t)) {
+  if (/هذا\s*الشهر|الشهر الحالي|هالشهر|الشهر\s*ذا|الشهر\s*هذا/.test(t)) {
+    return { from: `${today.slice(0, 8)}01`, to: today, label: 'هذا الشهر' };
+  }
+  if (/هالاسبوع|هذا\s*الاسبوع|آخر\s*أسبوع|اخر\s*اسبوع|الأسبوع|الاسبوع/.test(t)) {
     return { from: shift(today, -6), to: today, label: 'آخر 7 أيام' };
   }
   if (/آخر\s*شهر|اخر\s*شهر|30\s*يوم/.test(t)) {
@@ -136,12 +140,12 @@ const cleanedName = (text) => extractCustomerName(text)
 
 const likeToken = (token) => `%${String(token).replace(/[\\%_]/g, '')}%`;
 
-const compact = (column) => `replace(translate(COALESCE(${column}, ''), 'أإآىةؤئ', 'ااايهوي'), ' ', '')`;
+const compact = (column) => `replace(replace(translate(COALESCE(${column}, ''), 'أإآٱىةؤئ', 'اااايهوي'), ' ', ''), 'ـ', '')`;
 
 const findCustomers = async ({ name, phone }) => {
   const params = [];
   const clauses = [];
-  const tokens = normalizeArabic(name).replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').split(' ').filter((part) => part.length >= 2).slice(0, 4);
+  const tokens = customerNameTokens(name);
   if (tokens.length) {
     const tokenSql = tokens.map((token) => {
       params.push(likeToken(token));
@@ -163,14 +167,12 @@ const findCustomers = async ({ name, phone }) => {
      LIMIT 25`,
     params
   );
-  const needle = normalizeArabic(name).replace(/\s/g, '');
+  const needle = customerSearchKey(name);
   if (needle) {
-    const exact = found.rows.filter((row) => {
-      const arabic = normalizeArabic(row.full_name_ar).replace(/\s/g, '');
-      const latin = normalizeArabic(row.full_name).replace(/\s/g, '');
-      return arabic === needle || latin === needle;
-    });
-    if (exact.length === 1) return exact;
+    const exact = found.rows.filter((row) => (
+      customerSearchKey(row.full_name_ar) === needle || customerSearchKey(row.full_name) === needle
+    ));
+    if (exact.length) return exact.slice(0, 8);
   }
   return found.rows.slice(0, 8);
 };
@@ -198,7 +200,11 @@ const loadMemory = async (conversationId) => {
   );
   const json = last.rows[0]?.structured_json;
   const choices = json?.choices?.items?.length ? json.choices : null;
-  return { customerId: conv.rows[0]?.customer_id || null, choices };
+  const kinds = Array.isArray(json?.kinds) && json.kinds.length
+    ? json.kinds
+    : (Array.isArray(json?.choices?.kinds) ? json.choices.kinds : null);
+  const context = json?.context && typeof json.context === 'object' ? json.context : null;
+  return { customerId: conv.rows[0]?.customer_id || null, choices, kinds, context };
 };
 
 const resolveChoice = (text, choices) => {
@@ -240,8 +246,17 @@ const sampleSummary = async (customerId, { period, status, ar }) => {
     const label = ar ? (STATUS_AR[row.status] || row.status) : row.status;
     return `- ${row.sample_code} ${riyadhDay(row.created_at)} ${label}`;
   });
+  const table = {
+    columns: ar ? ['العينة', 'التاريخ', 'الحالة'] : ['Sample', 'Date', 'Status'],
+    rows: listed.data.map((row) => [
+      row.sample_code,
+      riyadhDay(row.created_at),
+      ar ? (STATUS_AR[row.status] || row.status) : row.status,
+    ]),
+  };
   return {
     count: shown,
+    table,
     text: [
       `${ar ? 'إجمالي العينات' : 'Samples'}: ${shown} ${ar ? 'عينة' : 'samples'}`,
       breakdown ? `${ar ? 'حسب الحالة' : 'By status'}: ${breakdown}` : '',
@@ -297,7 +312,7 @@ const animalSummary = async (customerId, ar) => {
       [customerId]
     ),
     query(
-      `SELECT a.animal_code, a.animal_type, a.name_tag
+      `SELECT a.id, a.animal_code, a.animal_type, a.name_tag
        FROM animals a
        WHERE a.owner_id = $1 AND ${notDeleted('a')}
        ORDER BY a.created_at DESC
@@ -306,10 +321,15 @@ const animalSummary = async (customerId, ar) => {
     ),
   ]);
   const lines = rows.rows.map((row) => `- ${row.animal_code || '—'} ${row.animal_type || ''} ${row.name_tag || ''}`.trim());
-  return [
-    `${ar ? 'سجل الحيوانات' : 'Animals'}: ${count.rows[0]?.n || 0}`,
-    lines.join('\n'),
-  ].filter(Boolean).join('\n');
+  const total = count.rows[0]?.n || 0;
+  return {
+    count: total,
+    rows: rows.rows,
+    text: [
+      `${ar ? 'سجل الحيوانات' : 'Animals'}: ${total}`,
+      lines.join('\n'),
+    ].filter(Boolean).join('\n'),
+  };
 };
 
 const resultSummary = async (customerId, ar) => {
@@ -351,7 +371,7 @@ const moneySections = async (customer, kinds, { period, ar, text }) => {
   const methods = view.methods
     .map((row) => `${methodLabel(row.method, ar)} ${sar(row.amount)} (${row.count})`)
     .join(ar ? '، ' : ', ');
-  if (kinds.includes('balance') || kinds.includes('statement') || kinds.includes('invoices') || kinds.includes('profile') || kinds.includes('credit')) {
+  if (kinds.includes('balance') || kinds.includes('statement') || kinds.includes('invoices') || kinds.includes('payments') || kinds.includes('profile') || kinds.includes('credit')) {
     blocks.push([
       `${ar ? 'الرصيد الدائن' : 'Store credit'}: ${sar(summary.store_credit_balance)}`,
       `${ar ? 'المستحق' : 'Balance due'}: ${sar(summary.balance_due)}`,
@@ -387,8 +407,10 @@ const moneySections = async (customer, kinds, { period, ar, text }) => {
   return { statement, view, text: blocks.join('\n') };
 };
 
-const buildAnswer = async (customer, kinds, text, { language, userRole, userPermissions }) => {
+const buildAnswer = async (customer, kinds, text, options = {}) => {
+  const { language, userRole, userPermissions } = options;
   const ar = String(language).startsWith('ar');
+  const period = Object.prototype.hasOwnProperty.call(options, 'period') ? options.period : parsePeriod(text);
   const asked = [...kinds];
   if (asked.includes('profile')) {
     for (const extra of ['samples', 'reports', 'animals', 'balance', 'credit']) {
@@ -406,7 +428,6 @@ const buildAnswer = async (customer, kinds, text, { language, userRole, userPerm
       structured: { lookup: true },
     };
   }
-  const period = parsePeriod(text);
   const lines = [displayName(customer)];
   if (allowed.includes('profile') && canKind('profile', userRole, userPermissions)) {
     const bits = [customer.city, customer.farm_company].filter(Boolean).join(' — ');
@@ -419,24 +440,29 @@ const buildAnswer = async (customer, kinds, text, { language, userRole, userPerm
   }
   let statementView = null;
 
-  const moneyKinds = ['balance', 'invoices', 'statement', 'profile', 'credit'];
+  const moneyKinds = ['balance', 'invoices', 'statement', 'payments', 'profile', 'credit'];
   const wantsMoney = allowed.some((kind) => moneyKinds.includes(kind));
-  if (wantsMoney && canKind('balance', userRole, userPermissions) && allowed.some((kind) => moneyKinds.includes(kind))) {
+  if (wantsMoney && canKind('balance', userRole, userPermissions)) {
     const money = await moneySections(customer, allowed, { period, ar, text });
     statementView = money.view;
     lines.push(money.text);
   }
+  let sampleBlock = null;
   if (allowed.includes('samples')) {
-    const samples = await sampleSummary(customer.id, { period, status: parseStatus(text), ar });
-    lines.push(samples.text);
-    links.push(...samples.links);
+    sampleBlock = await sampleSummary(customer.id, { period, status: parseStatus(text), ar });
+    lines.push(sampleBlock.text);
+    links.push(...sampleBlock.links);
   }
   if (allowed.includes('reports')) {
     const reports = await reportSummary(customer.id, { period, approval: reportFilter(text), ar });
     lines.push(reports.text);
     links.push(...reports.links);
   }
-  if (allowed.includes('animals')) lines.push(await animalSummary(customer.id, ar));
+  let animalBlock = null;
+  if (allowed.includes('animals')) {
+    animalBlock = await animalSummary(customer.id, ar);
+    lines.push(animalBlock.text);
+  }
   if (allowed.includes('results')) {
     const results = await resultSummary(customer.id, ar);
     lines.push(results.text);
@@ -449,11 +475,29 @@ const buildAnswer = async (customer, kinds, text, { language, userRole, userPerm
       : `Period movement: ${period.label}. The totals above are the full account from the accounting service.`);
   } else if (period?.label) lines.push(period.label);
 
+  const cards = [];
+  if (sampleBlock) cards.push({ label: ar ? 'العينات' : 'Samples', value: String(sampleBlock.count) });
+  if (animalBlock) cards.push({ label: ar ? 'الحيوانات' : 'Animals', value: String(animalBlock.count) });
+  if (statementView && allowed.some((kind) => ['balance', 'payments', 'invoices', 'statement'].includes(kind))) {
+    cards.push({ label: ar ? 'المدفوعات' : 'Payments', value: sar(statementView.summary.total_paid) });
+    cards.push({ label: ar ? 'المستحق' : 'Due', value: sar(statementView.summary.balance_due) });
+  }
+  const keptPeriod = period || options.memoryPeriod || null;
   const structured = {
     lookup: true,
+    kinds,
     customer: { id: customer.id, name: displayName(customer) },
     links,
+    context: {
+      customerId: customer.id,
+      period: keptPeriod,
+      kinds,
+      animalId: animalBlock?.rows?.length === 1 ? animalBlock.rows[0].id : (options.memoryAnimalId || null),
+      sampleId: options.memorySampleId || null,
+    },
   };
+  if (cards.length) structured.cards = cards;
+  if (sampleBlock?.table && !allowed.includes('statement')) structured.table = sampleBlock.table;
   if (allowed.includes('statement') && statementView) {
     structured.statement = {
       ...statementView,
@@ -814,6 +858,18 @@ const answerLabWide = async ({ text, kinds, language, userRole, userPermissions 
   };
 };
 
+const samePeriodRequested = (text) => /نفس\s*(?:الفتره|الفترة|الشهر)/.test(normalizeArabic(text));
+
+const answerOptions = (memory, period, language, userRole, userPermissions) => ({
+  language,
+  userRole,
+  userPermissions,
+  period,
+  memoryPeriod: memory.context?.period || null,
+  memoryAnimalId: memory.context?.animalId || null,
+  memorySampleId: memory.context?.sampleId || null,
+});
+
 const answerStaffLookup = async ({
   text,
   intent = '',
@@ -821,6 +877,8 @@ const answerStaffLookup = async ({
   userPermissions = [],
   userRole = null,
   conversationId = null,
+  kinds: kindsOverride = null,
+  period: periodOverride,
 }) => {
   const ar = String(language).startsWith('ar');
   if (intent === 'staff_forbidden') {
@@ -835,6 +893,12 @@ const answerStaffLookup = async ({
   }
 
   const memory = await loadMemory(conversationId);
+  let period = periodOverride;
+  if (periodOverride === undefined) {
+    period = parsePeriod(text);
+    if (!period && samePeriodRequested(text)) period = memory.context?.period || null;
+  }
+  const answerOpts = () => answerOptions(memory, period, language, userRole, userPermissions);
   const picked = resolveChoice(text, memory.choices);
   if (picked) {
     const customer = await customerById(picked.id);
@@ -848,13 +912,12 @@ const answerStaffLookup = async ({
       };
     }
     const kinds = memory.choices.kinds?.length ? memory.choices.kinds : ['profile'];
-    return buildAnswer(customer, kinds, text, { language, userRole, userPermissions });
+    return buildAnswer(customer, kinds, text, answerOpts());
   }
   if (/^(?:[1-8]|الاول|الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن)$/i.test(String(text || '').trim()) && !memory.choices) {
     return null;
   }
 
-  const kinds = detectKinds(text);
   const name = cleanedName(text);
   const phone = phoneDigits(text);
   const code = intent === 'customer_samples' ? null : lookupCodeFromText(text);
@@ -872,9 +935,15 @@ const answerStaffLookup = async ({
       structured: { lookup: true },
     };
   }
+  const pronoun = /(?:^|\s)(?:منها|منهم|منهن)(?:\s|$)/.test(String(text || ''));
+  let kinds = Array.isArray(kindsOverride) && kindsOverride.length ? [...kindsOverride] : detectKinds(text);
+  const explicit = kinds.filter((kind) => kind !== 'profile');
+  if (!kindsOverride && !name && !phone && memory.customerId && pronoun && !explicit.length && memory.kinds?.length) {
+    kinds = memory.kinds;
+  }
   if (!name && !phone && memory.customerId) {
     const customer = await customerById(memory.customerId);
-    if (customer) return buildAnswer(customer, kinds, text, { language, userRole, userPermissions });
+    if (customer) return buildAnswer(customer, kinds, text, answerOpts());
   }
   if (!name && !phone) {
     const allowed = kinds.filter((kind) => canKind(kind, userRole, userPermissions));
@@ -919,11 +988,20 @@ const answerStaffLookup = async ({
     };
   }
   if (rows.length > 1) return choiceList(rows, kinds, ar);
-  return buildAnswer(rows[0], kinds, text, { language, userRole, userPermissions });
+  return buildAnswer(rows[0], kinds, text, answerOpts());
 };
 
 module.exports = {
   answerStaffLookup,
   answerSampleByCode,
   buildStatementView,
+  parsePeriod,
+  loadMemory,
+  sampleSummary,
+  findCustomers,
+  customerById,
+  animalSummary,
+  reportSummary,
+  resultSummary,
+  displayName,
 };
