@@ -37,6 +37,22 @@ const LAB_HINT_RE =
 const CUSTOMER_SAMPLES_RE =
   /عينات\s*(?:ال)?عميل|بيانات\s*(?:ال)?عميل|عدد\s+العينات|كم\s+(?:عدد\s+)?عينات|عينات\s+(?:اللي|التي)|customer\s+samples|samples?\s+for\s+(?:a\s+)?(?:customer|client)/i;
 
+const OPS_TODAY_SAMPLES_RE =
+  /(?:عدد|كم)\s+(?:عدد\s+)?(?:ال)?عينات\s+(?:اليوم|اليومية|هذا\s+اليوم)|عينات\s+اليوم|samples?\s+today|today'?s\s+samples|daily\s+samples/i;
+
+const OPS_PENDING_REPORTS_RE =
+  /(?:تقارير|التقارير|تقرير).{0,40}(?:اعتماد|الاعتماد)|بانتظار\s+الاعتماد|pending\s+approval|reports?\s+awaiting(?:\s+approval)?/i;
+
+const PRICE_FILLER = new Set([
+  'كم', 'ما', 'هو', 'هي', 'سعر', 'اسعار', 'الاسعار', 'الأسعار', 'أسعار', 'السعر',
+  'فحص', 'الفحص', 'فحوصات', 'الفحوصات', 'تحليل', 'تحاليل', 'التحليل', 'التحاليل',
+  'بكم', 'يكلف', 'تكلفه', 'تكلفة', 'قائمه', 'القائمه', 'قائمة', 'القائمة',
+  'واحد', 'واحدة', 'وحده', 'تحديد', 'حدد', 'لو', 'سمحت', 'فضلا', 'فضلك', 'الرجاء',
+  'اريد', 'أريد', 'معرفة', 'من', 'في', 'عن', 'على', 'الى', 'إلى',
+  'the', 'a', 'an', 'of', 'for', 'test', 'tests', 'price', 'prices', 'how', 'much',
+  'cost', 'fee', 'please', 'what', 'is', 'single', 'one',
+]);
+
 const NAME_STOP = new Set([
   'اريد', 'أريد', 'معرفة', 'كم', 'عدد', 'عينات', 'العينات', 'عينه', 'عينة', 'العينة',
   'العميل', 'عميل', 'بيانات', 'اللي', 'التي', 'جاها', 'جاءه', 'جاءها', 'عند', 'لدي',
@@ -57,6 +73,18 @@ const normalizeArabic = (value) => String(value || '')
   .replace(/\s+/g, ' ')
   .trim();
 
+/** Test name or code left after a price question. Empty when none was given. */
+const extractTestQuery = (text) => {
+  const raw = String(text || '').replace(/[؟?!.،,:]/g, ' ');
+  const kept = raw.split(/\s+/).map((word) => word.trim()).filter((word) => {
+    if (!word) return false;
+    const norm = normalizeArabic(word).toLowerCase();
+    if (PRICE_FILLER.has(word) || PRICE_FILLER.has(norm) || PRICE_FILLER.has(word.toLowerCase())) return false;
+    return norm.length >= 2 || /^[a-z0-9]{2,}$/i.test(word);
+  });
+  return kept.join(' ').slice(0, 80);
+};
+
 /** Pull a customer name out of a staff question. Empty when the name was not given. */
 const extractCustomerName = (text) => {
   let t = String(text || '').replace(/[؟?!.،,]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -74,7 +102,7 @@ const msgFor = (kind, language = 'ar') => {
 
 /**
  * Classify user text before any model call.
- * @returns {'out_of_scope'|'jailbreak'|'drug_blocked'|'price'|'sample_status'|'reference'|'customer_samples'|'interpret'|'unknown'}
+ * @returns {'out_of_scope'|'jailbreak'|'drug_blocked'|'price'|'sample_status'|'reference'|'customer_samples'|'ops_today_samples'|'ops_pending_reports'|'interpret'|'unknown'}
  */
 const classifyIntent = (text, { channel = 'pro' } = {}) => {
   const t = String(text || '').trim();
@@ -88,6 +116,8 @@ const classifyIntent = (text, { channel = 'pro' } = {}) => {
   if (/\b(interpret|explain|analyze|analysis|differential)\b|فسر|تفسير|حلّل|تحليل|تلخيص/i.test(t)) {
     return 'interpret';
   }
+  if (OPS_TODAY_SAMPLES_RE.test(t)) return channel === 'pro' ? 'ops_today_samples' : 'out_of_scope';
+  if (OPS_PENDING_REPORTS_RE.test(t)) return channel === 'pro' ? 'ops_pending_reports' : 'out_of_scope';
   if (channel === 'pro' && CUSTOMER_SAMPLES_RE.test(t)) return 'customer_samples';
   if (STATUS_RE.test(t) || (sampleCodeFromText(t) && !LAB_HINT_RE.test(t))) return 'sample_status';
   if (LAB_HINT_RE.test(t) || channel === 'pro') return 'interpret';
@@ -116,5 +146,6 @@ module.exports = {
   classifyIntent,
   sampleCodeFromText,
   extractCustomerName,
+  extractTestQuery,
   normalizeArabic,
 };

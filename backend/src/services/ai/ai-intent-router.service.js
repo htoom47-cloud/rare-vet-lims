@@ -3,28 +3,97 @@
  */
 const { query } = require('../../config/database');
 const { notDeleted } = require('../../utils/soft-delete-sql');
-const { classifyIntent, sampleCodeFromText, msgFor, extractCustomerName, normalizeArabic } = require('./ai-domain');
-const toolsPro = require('./ai-tools-pro');
-const toolsClient = require('./ai-tools-client');
+const { classifyIntent, sampleCodeFromText, msgFor, extractCustomerName, extractTestQuery, normalizeArabic } = require('./ai-domain');
+const { countDailySamples, countReportsPendingApproval } = require('../dashboard.service');
 
-const formatPrices = (rows, language = 'ar') => {
-  const ar = String(language).startsWith('ar');
-  if (!rows.length) return msgFor('insufficient', language);
-  const lines = rows.slice(0, 40).map((r) => {
-    const name = ar ? (r.name_ar || r.name) : (r.name || r.name_ar);
-    return `- ${r.code}: ${name} — ${Number(r.price || 0).toFixed(2)}`;
-  });
-  return (ar ? 'أسعار الفحوصات (من كتالوج المختبر):\n' : 'Test prices (from lab catalog):\n') + lines.join('\n');
+const money = (value) => `SAR ${Number(value || 0).toFixed(2)}`;
+
+const findCatalogMatches = async (needle) => {
+  const clean = String(needle || '').replace(/[\\%_]/g, '').trim();
+  if (!clean) return [];
+  const norm = normalizeArabic(clean);
+  const like = `%${norm}%`;
+  const code = clean.toUpperCase();
+  const tests = await query(
+    `SELECT t.code,
+            COALESCE(NULLIF(t.name_ar, ''), t.name) AS label_ar,
+            COALESCE(NULLIF(t.name, ''), t.name_ar) AS label_en,
+            t.price
+     FROM tests t
+     WHERE t.is_active = true
+       AND (
+         UPPER(t.code) = $1
+         OR translate(COALESCE(t.name_ar, ''), 'أإآىة', 'ااايه') ILIKE $2
+         OR translate(COALESCE(t.name, ''), 'أإآىة', 'ااايه') ILIKE $2
+         OR UPPER(t.code) LIKE $3
+       )
+     ORDER BY CASE WHEN UPPER(t.code) = $1 THEN 0 ELSE 1 END,
+              LENGTH(COALESCE(t.name_ar, t.name, t.code))
+     LIMIT 5`,
+    [code, like, `%${code}%`]
+  );
+  const exact = tests.rows.filter((row) => String(row.code || '').toUpperCase() === code);
+  if (exact.length) return exact.map((row) => ({ ...row, kind: 'test' }));
+  if (tests.rows.length) return tests.rows.map((row) => ({ ...row, kind: 'test' }));
+
+  const packages = await query(
+    `SELECT NULL::text AS code,
+            COALESCE(NULLIF(name_ar, ''), name) AS label_ar,
+            COALESCE(NULLIF(name, ''), name_ar) AS label_en,
+            price
+     FROM packages
+     WHERE is_active = true
+       AND (
+         translate(COALESCE(name_ar, ''), 'أإآىة', 'ااايه') ILIKE $1
+         OR translate(COALESCE(name, ''), 'أإآىة', 'ااايه') ILIKE $1
+       )
+     ORDER BY LENGTH(COALESCE(name_ar, name))
+     LIMIT 5`,
+    [like]
+  );
+  return packages.rows.map((row) => ({ ...row, kind: 'package' }));
 };
 
-const answerPrice = async ({ channel, language }) => {
-  const rows = channel === 'client'
-    ? await toolsClient.listPublicPrices()
-    : await toolsPro.getCatalogPrices({ limit: 80 });
+const answerPrice = async ({ text, language }) => {
+  const ar = String(language).startsWith('ar');
+  const needle = extractTestQuery(text);
+  if (!needle) {
+    return {
+      handled: true,
+      via: 'db',
+      content: ar
+        ? 'اكتب اسم الفحص أو رمزه. مثال: كم سعر فحص البروسيلا'
+        : 'Name the test or its code. Example: price of CBC',
+      sources: [{ type: 'lims_catalog', title: 'tests.price' }],
+    };
+  }
+  const rows = await findCatalogMatches(needle);
+  if (!rows.length) {
+    return {
+      handled: true,
+      via: 'db',
+      content: ar
+        ? `لا يوجد فحص باسم «${needle}» في عرض الأسعار.`
+        : `No test named “${needle}” is on the price list.`,
+      sources: [{ type: 'lims_catalog', title: 'tests.price' }],
+    };
+  }
+  const lines = rows.map((row) => {
+    const name = ar ? (row.label_ar || row.label_en) : (row.label_en || row.label_ar);
+    const code = row.code ? `${row.code}: ` : '';
+    return `- ${code}${name} — ${money(row.price)}`;
+  });
+  const header = rows.length === 1
+    ? (ar
+      ? `سعر الفحص من عرض الأسعار (شامل الضريبة):`
+      : 'Price from the price list (VAT included):')
+    : (ar
+      ? `فحوصات مطابقة في عرض الأسعار (${rows.length}):`
+      : `Matching price-list items (${rows.length}):`);
   return {
     handled: true,
     via: 'db',
-    content: formatPrices(rows, language),
+    content: `${header}\n${lines.join('\n')}`,
     sources: [{ type: 'lims_catalog', title: 'tests.price' }],
   };
 };
@@ -101,6 +170,39 @@ const STATUS_AR = {
   rejected: 'مرفوض',
   archived: 'مؤرشف',
   cancelled: 'ملغى',
+};
+
+const canViewAdminDashboard = (userPermissions, userRole) => {
+  if (userRole === 'admin') return true;
+  const perms = Array.isArray(userPermissions) ? userPermissions : [];
+  return perms.includes('dashboard.admin');
+};
+
+const answerOpsCount = async ({ kind, language, userPermissions, userRole }) => {
+  const ar = String(language).startsWith('ar');
+  if (!canViewAdminDashboard(userPermissions, userRole)) {
+    return { handled: true, via: 'db', content: msgFor('insufficient', language), sources: [] };
+  }
+  if (kind === 'today') {
+    const count = await countDailySamples();
+    return {
+      handled: true,
+      via: 'db',
+      content: ar
+        ? `عينات اليوم في لوحة التحكم: ${count}. العدد حسب تاريخ تسجيل العينة بتوقيت الرياض.`
+        : `Today's samples on the dashboard: ${count}. Counted by registration time in Asia/Riyadh.`,
+      sources: [{ type: 'lims_dashboard', title: 'daily_samples' }],
+    };
+  }
+  const count = await countReportsPendingApproval();
+  return {
+    handled: true,
+    via: 'db',
+    content: ar
+      ? `التقارير بانتظار الاعتماد في لوحة التحكم: ${count}. نفس البطاقة: تقرير له ملف، ولم يعتمده الأخصائي أو الطبيب، وليس نهائياً.`
+      : `Reports pending approval on the dashboard: ${count}. A report with a file, not yet approved by the specialist or veterinarian, and not final.`,
+    sources: [{ type: 'lims_dashboard', title: 'pending_approval' }],
+  };
 };
 
 const canViewSamples = (userPermissions, userRole) => {
@@ -249,7 +351,15 @@ const tryDirectAnswer = async ({
     };
   }
   if (intent === 'price') {
-    const ans = await answerPrice({ channel, language });
+    const ans = await answerPrice({ text, channel, language });
+    return { ...ans, intent };
+  }
+  if (intent === 'ops_today_samples' && channel === 'pro') {
+    const ans = await answerOpsCount({ kind: 'today', language, userPermissions, userRole });
+    return { ...ans, intent };
+  }
+  if (intent === 'ops_pending_reports' && channel === 'pro') {
+    const ans = await answerOpsCount({ kind: 'pending', language, userPermissions, userRole });
     return { ...ans, intent };
   }
   if (intent === 'sample_status') {
