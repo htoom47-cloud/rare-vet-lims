@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-16T15:13:22.038Z",
+  "generatedAt": "2026-12-16T16:44:57.873Z",
   "summary": {
-    "pass": 5,
-    "fail": 3
+    "pass": 8,
+    "fail": 0
   },
   "results": [
     {
@@ -12,8 +12,8 @@
     },
     {
       "id": "F2_groq_free",
-      "status": "FAIL",
-      "detail": "GROQ_API_KEY is required. Paid providers and Pollinations are disabled."
+      "status": "PASS",
+      "detail": "provider=groq model=openai/gpt-oss-120b paid=false"
     },
     {
       "id": "F3_db_without_ai",
@@ -37,13 +37,13 @@
     },
     {
       "id": "F7_live_uncached",
-      "status": "FAIL",
-      "detail": "GROQ_API_KEY is missing; live Groq call was not made"
+      "status": "PASS",
+      "detail": "two live ids chatcmpl-84427167-371d-4315-bd9a-d0a5cad1a3ab / chatcmpl-9e66d728-b23e-444c-a789-8e6e45d45ae0; nonce echoed"
     },
     {
       "id": "F8_arabic_sources",
-      "status": "FAIL",
-      "detail": "skipped because GROQ_API_KEY is missing"
+      "status": "PASS",
+      "detail": "Arabic interpretation cites the supplied source and omits customer PII"
     }
   ]
 }
